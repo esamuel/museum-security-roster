@@ -141,7 +141,7 @@ const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שיש
 const ALL=[0,1,2,3,4,5,6];
 const ROLES={lobby:'לובי',usher:'סדרן',patrol:'סיור',night:'לילה',lead:'אחמ״שית'};
 const KIND={day:'משמרת יום',night:'לילה',patrol:'סיור',lead:'אחמ״שית'};
-const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00'};
+const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00',custom:[]};
 let RULES=Object.assign({},RULE_DEFAULTS);
 const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','משמרת שמסתיימת בשעה','time'],['lateStart','…מתחילה בשעה (עד 12 ש׳; הפתיחה נבדקת בנפרד)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
 const SETTING_KEYS=['armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
@@ -283,8 +283,50 @@ function empIssues(emp,list){
  if(total>cap)add(rs[rs.length-1],`סה״כ ${hm(total)} – מעל תקרה של ${cap/60} ש׳ בשבוע`);
  const rdays=days.filter(d=>d>=0),maxD=(+emp.maxDays||RULES.maxDays)+(emp.extraDay?1:0);
  if(rdays.length>maxD)byDay[rdays[rdays.length-1]].forEach(a=>add(a,`${rdays.length} ימי עבודה – מעל ${maxD}`));
+
+ for(const r of (RULES.custom||[]))if(r.on!==false&&r.t!=='cover')customEmp(r,emp,list,real,add);
  if(byDay[6]&&(emp._prevSat??(+emp.prevSat||0))>=RULES.satStreak&&!emp.satExempt)byDay[6].forEach(a=>add(a,`אחרי ${RULES.satStreak} שבתות רצופות השבת הזו חופשית`));
  return out;
+}
+const CR_WHO=()=>[['all','כל העובדים'],['armed','חמושים'],...Object.entries(ROLES).map(([k,v])=>['role:'+k,'תפקיד '+v]),...S.emps.map(e=>['emp:'+e.id,e.name])];
+const whoLabel=w=>(CR_WHO().find(x=>x[0]===w)||[0,w])[1];
+function matchWho(w,emp,a){if(!w||w==='all')return true;if(w==='armed')return!!emp?.armed;if(w.startsWith('role:'))return a?a.role===w.slice(5):(emp?.roles||[]).includes(w.slice(5));if(w.startsWith('emp:'))return emp?.id===w.slice(4);return false}
+const daysTxt=ds=>(ds&&ds.length&&ds.length<7)?'ב'+ds.map(d=>DAYS[d]).join(', '):'בכל יום';
+const isNight=a=>a.role==='night'||a.e>1440;
+function crDesc(r){switch(r.t){
+ case'cover':return`${daysTxt(r.days)} ${r.from}–${r.to}: ${r.op==='max'?'לכל היותר':'לפחות'} ${r.n} – ${whoLabel(r.who)}`;
+ case'bounds':return`${whoLabel(r.who)} ${daysTxt(r.days)}: ${r.notBefore?'לא מתחיל לפני '+r.notBefore:''}${r.notBefore&&r.notAfter?' ו':''}${r.notAfter?'לא מסיים אחרי '+r.notAfter:''}`;
+ case'afterNight':return`${whoLabel(r.who)}: אחרי משמרת לילה${r.nextDayOff?' – היום שאחרי חופשי':''}${r.hours?` – לפחות ${r.hours} ש׳ מנוחה`:''}`;
+ case'maxCount':return`${whoLabel(r.who)}: לכל היותר ${r.n} ${{night:'לילות',shift:'ימי עבודה',sat:'שבתות'}[r.what]} ${r.period==='4w'?'ב־4 שבועות':'בשבוע'}`;
+ }return''}
+function customEmp(r,emp,list,real,add){
+ const tag='חוק: '+crDesc(r);
+ if(r.t==='bounds'){for(const a of real){if(!matchWho(r.who,emp,a)||!(r.days||ALL).includes(a.d))continue;const na=r.notAfter?toMin(r.notAfter):null;
+   if(r.notBefore&&a.s<toMin(r.notBefore))add(a,tag);else if(na!=null&&a.e>na+(a.e>1440&&na<a.s?1440:0))add(a,tag)}}
+ else if(r.t==='afterNight'){if(!matchWho(r.who,emp,null))return;const srt=[...list].sort((x,y)=>ab(x)-ab(y));
+  for(const n of srt.filter(isNight)){const end=abE(n);for(const a of srt){if(a.ctx||a===n||ab(a)<end)continue;
+   if(r.hours&&ab(a)-end<r.hours*60){add(a,tag);continue}
+   if(r.nextDayOff&&a.d===n.d+1&&!isNight(a))add(a,tag)}}}
+ else if(r.t==='maxCount'){if(!matchWho(r.who,emp,null))return;
+  const cnt=L=>r.what==='night'?L.filter(isNight).length:r.what==='sat'?(L.some(a=>a.d===6)?1:0):new Set(L.map(a=>a.d)).size;
+  let total=cnt(real);if(!total)return;
+  if(r.period==='4w')for(const p of S.prev){if(p.week<addDays(WEEK,-21))continue;total+=cnt((p.assign||[]).filter(a=>a.emp===emp.id))}
+  if(total>(+r.n||0)){const rel=real.filter(a=>r.what==='night'?isNight(a):r.what==='sat'?a.d===6:true).sort((x,y)=>ab(x)-ab(y));if(rel.length)add(rel[rel.length-1],tag)}}
+}
+function coverViol(r){
+ const out=[],f=toMin(r.from);let t=toMin(r.to);if(t<=f)t+=1440;
+ for(const d of (r.days&&r.days.length?r.days:ALL)){let run=null;
+  for(let x=f;x<t;x+=15){const p=d*1440+x;let c=0;
+   for(const a of S.assign){const e=emp$(a.emp);if(!e||!matchWho(r.who,e,a))continue;if(ab(a)<=p&&p<abE(a))c++}
+   if(r.op==='max'?c>r.n:c<r.n){if(run&&run.e===x)run.e=x+15;else{run={d,s:x,e:x+15};out.push(run)}}}}
+ return out;
+}
+function maxCoverBlock(c,emp){
+ for(const r of (RULES.custom||[])){if(r.on===false||r.t!=='cover'||r.op!=='max'||!matchWho(r.who,emp,c))continue;
+  const f=toMin(r.from);let t=toMin(r.to);if(t<=f)t+=1440;
+  for(const d of (r.days&&r.days.length?r.days:ALL)){const lo=Math.max(ab(c),d*1440+f),hi=Math.min(abE(c),d*1440+t);
+   for(let p=lo;p<hi;p+=15){let n=1;for(const a of S.assign){if(a.emp===c.emp)continue;const e=emp$(a.emp);if(e&&matchWho(r.who,e,a)&&ab(a)<=p&&p<abE(a))n++}if(n>r.n)return'חוק: '+crDesc(r)}}}
+ return null;
 }
 function issueMap(){
  const m={},put=(id,msg)=>{const arr=m[id]=m[id]||[];if(!arr.includes(msg))arr.push(msg)};
@@ -300,7 +342,9 @@ function coverFor(emp,dem,from,to){
  for(const x of xs){
   if(x-from<minLen)continue;
   const c={id:'_c',d:dem.d,dem:dem.id,emp:emp.id,s:from,e:x,role},iss=empIssues(emp,[...mine,c]);
-  if(iss.length===base)return{x,role};
+  const mc=maxCoverBlock(c,emp);
+  if(iss.length===base&&!mc)return{x,role};
+  if(mc&&!why)why=mc;
   if(!why){const n=iss.find(i=>i.aid==='_c');why=n?n.msg:(iss[iss.length-1]||{}).msg||''}
  }
  return{x:null,role,why};
@@ -340,6 +384,7 @@ function checks(im){
  for(const emp of S.emps)for(const d of (emp.mustDays||[]))if(!S.assign.some(a=>a.emp===emp.id&&a.d===d)){const w=S.avail[emp.id]?.days?.[d];errors.push(`${esc(emp.name)} חייבת להשתבץ ב${DAYS[d]}${w?'':' – אין זמינות ביום זה (אילוץ זמינות)'}`)}
  for(const dem of demList()){const g=gapsOf(dem);if(g.length){gapCount+=g.length;warns.push(`${DAYS[dem.d]} · ${dem.opening?'פתיחה':KIND[dem.kind]} ${T(dem.s+'–'+dem.e)}: חסר ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}}
  for(const d of ALL){const g=lobbyGaps(d);if(g.length)warns.push(`${DAYS[d]} · אין מאבטח חמוש בלובי ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}
+ for(const r of (RULES.custom||[])){if(r.on===false||r.t!=='cover')continue;const v=coverViol(r);if(!v.length)continue;const msg=`חוק: ${esc(crDesc(r))} – ${v.slice(0,8).map(x=>DAYS[x.d]+' '+T(hhmm(x.s)+'–'+hhmm(x.e))).join(', ')}${v.length>8?'…':''}`;(r.op==='max'||r.block?errors:warns).push(msg)}
  const pend=S.emps.filter(e=>!S.avail[e.id]?.submitted).map(e=>esc(e.name));
  if(pend.length)warns.unshift(`ממתינים לזמינות: ${pend.join(', ')}`);
  if(!S.demands.length)warns.unshift('עדיין אין דרישות מרותי לשבוע זה');
@@ -468,9 +513,27 @@ function vTeam(){
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="weeklyAvail"${e.weeklyAvail?' checked':''}> חייב למסור זמינות מחדש בכל שבוע</label>
  <input type="text" data-act="emp" data-id="${e.id}" data-k="note" value="${esc(e.note||'')}" placeholder="הערה" aria-label="הערה"></div>`).join('')}</div>`;
 }
+function vCustom(){
+ const C=RULES.custom||[];
+ const whoSel=(i,v)=>`<select data-act="cr" data-i="${i}" data-k="who">${CR_WHO().map(([k,l])=>`<option value="${esc(k)}"${k===v?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
+ const daySel=(i,ds)=>`<div class="dsel">${ALL.map(d=>`<label><input type="checkbox" data-act="crDay" data-i="${i}" data-v="${d}"${(ds||ALL).includes(d)?' checked':''}>${DAYS[d]}</label>`).join('')}</div>`;
+ const time=(i,k,v)=>`<input type="time" step="900" data-act="cr" data-i="${i}" data-k="${k}" value="${esc(v||'')}">`;
+ const num=(i,k,v,max)=>`<input type="number" min="0" max="${max}" data-act="cr" data-i="${i}" data-k="${k}" value="${esc(v??0)}">`;
+ const sel=(i,k,v,opts)=>`<select data-act="cr" data-i="${i}" data-k="${k}">${opts.map(([a,b])=>`<option value="${a}"${a===v?' selected':''}>${b}</option>`).join('')}</select>`;
+ const body=(r,i)=>{switch(r.t){
+  case'cover':return`<div class="row">${sel(i,'op',r.op,[['min','לפחות'],['max','לכל היותר']])}${num(i,'n',r.n,20)}${whoSel(i,r.who)}</div><div class="row">בין ${time(i,'from',r.from)} ל־${time(i,'to',r.to)}</div>${daySel(i,r.days)}${r.op==='min'?`<label class="muted"><input type="checkbox" data-act="cr" data-i="${i}" data-k="block"${r.block?' checked':''}> חוסר חוסם אישור (אחרת רק אזהרה)</label>`:''}`;
+  case'bounds':return`<div class="row">${whoSel(i,r.who)}</div><div class="row">לא מתחיל לפני ${time(i,'notBefore',r.notBefore)} · לא מסיים אחרי ${time(i,'notAfter',r.notAfter)}</div>${daySel(i,r.days)}`;
+  case'afterNight':return`<div class="row">${whoSel(i,r.who)}</div><label><input type="checkbox" data-act="cr" data-i="${i}" data-k="nextDayOff"${r.nextDayOff?' checked':''}> היום שאחרי הלילה חופשי ממשמרת יום</label><div class="row">מנוחה מינימלית אחרי לילה ${num(i,'hours',r.hours,72)} שעות (0 = ללא)</div>`;
+  case'maxCount':return`<div class="row">${whoSel(i,r.who)} לכל היותר ${num(i,'n',r.n,31)} ${sel(i,'what',r.what,[['night','לילות'],['shift','ימי עבודה'],['sat','שבתות']])} ${sel(i,'period',r.period,[['week','בשבוע'],['4w','ב־4 שבועות']])}</div>`;
+ }return''};
+ return`<div class="card"><h2>חוקים נוספים</h2><p class="muted">חוקים שאתם מוסיפים בעצמכם. ההצעה האוטומטית והבדיקות מתחשבות בהם, והפרה מסומנת באדום. אפשר לכבות חוק בלי למחוק אותו.</p>
+ ${C.map((r,i)=>`<div class="dem"><div class="row" style="justify-content:space-between"><label><input type="checkbox" data-act="cr" data-i="${i}" data-k="on"${r.on!==false?' checked':''}> <b>${esc(crDesc(r))}</b></label><button class="ic" data-act="crDel" data-i="${i}" aria-label="מחיקת חוק">✕</button></div>${body(r,i)}</div>`).join('')||'<p class="muted">אין עדיין חוקים נוספים.</p>'}
+ <div class="row" style="margin-top:10px"><button class="b sm" data-act="crAdd" data-t="cover">+ כיסוי (לפחות / לכל היותר)</button><button class="b sm" data-act="crAdd" data-t="bounds">+ שעת התחלה / סיום</button><button class="b sm" data-act="crAdd" data-t="afterNight">+ אחרי משמרת לילה</button><button class="b sm" data-act="crAdd" data-t="maxCount">+ מקסימום לילות / ימים / שבתות</button></div></div>`;
+}
 function vSettings(){return`<div style="max-width:720px;margin-inline:auto"><div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
  <div class="emp">${RULE_FIELDS.map(([k,l,t])=>`<label class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${l}</span>${t==='num'?`<input type="number" min="1" max="${k==='maxDays'?7:k==='satStreak'?10:k==='weekCap'?80:24}" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`:`<input type="time" step="900" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`}</label>`).join('')}</div>
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
+ ${vCustom()}
  <div class="card"><p class="muted">הגדרות של כל עובד (תפקידים, ימים, שעות סיום קבועות) נמצאות בלשונית "צוות וקודים".</p></div></div>`}
 function vPrintBar(){return`<div class="card status"><div><b>דף שבועי · A4 לרוחב</b><div class="muted">להדפסה או לשמירה כ־PDF.</div></div><button class="b pri" data-act="print">הדפסה / PDF</button></div>`}
 function vSheet(){
@@ -549,7 +612,9 @@ document.addEventListener('click',async ev=>{
   case'delEmp':if(arm('del'+id)){await rpc('roster_delete_employee',{p_token:TOKEN,p_id:id});S.assign=S.assign.filter(a=>a.emp!==id);scheduleSave();await flushThen(loadWeek)}break;
   case'resetLink':if(arm('rl'+id)){const r=await rpc('roster_reset_link',{p_token:TOKEN,p_id:id});emp$(id).token=r.token;render();toast('נוצר קישור חדש – הקישור הישן כבר לא עובד (הקוד נשאר)')}break;
   case'copy':try{await navigator.clipboard.writeText(b.dataset.v);toast('הקישור הועתק')}catch(e){toast('לא הצלחתי להעתיק – סמנו את הקישור ידנית')}break;
-  case'rulesReset':RULES=Object.assign({},RULE_DEFAULTS);await saveRules();break;
+  case'rulesReset':RULES=Object.assign({},RULE_DEFAULTS,{custom:RULES.custom||[]});await saveRules();break;
+  case'crAdd':{const D={cover:{t:'cover',op:'min',n:1,who:'armed',from:'08:00',to:'20:00',days:ALL.slice(),block:false},bounds:{t:'bounds',who:'all',notBefore:'',notAfter:'',days:ALL.slice()},afterNight:{t:'afterNight',who:'all',nextDayOff:true,hours:0},maxCount:{t:'maxCount',who:'all',n:3,what:'night',period:'week'}}[b.dataset.t];RULES.custom=(RULES.custom||[]).concat([Object.assign({on:true},D)]);await saveRules();break}
+  case'crDel':{RULES.custom.splice(+b.dataset.i,1);await saveRules();break}
   case'print':window.print();break;
  }}catch(e){if(act==='login'){ERR=e.message;render()}else toast('שגיאה: '+e.message);b.disabled=false}
 });
@@ -563,6 +628,8 @@ document.addEventListener('change',async ev=>{
   case'segE':{const a=a$(id);let e=toMin(el.value);if(e==null)break;if(e<=a.s)e+=1440;a.e=e;a.manual=true;touch();break}
   case'gapPick':{const dem=dem$(el.dataset.dem),s=+el.dataset.s,e=+el.dataset.e,emp=emp$(el.value);if(!emp)break;const r=coverFor(emp,dem,s,e);
    S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:emp.id,s,e:r.x||e,role:r.role||roleFor(emp,dem.kind)||(emp.roles||[])[0]||'lobby',manual:true});touch();break}
+  case'cr':{const r=RULES.custom[+el.dataset.i],k=el.dataset.k;r[k]=el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;saveRules();break}
+  case'crDay':{const r=RULES.custom[+el.dataset.i];r.days=r.days||ALL.slice();toggle(r.days,+el.dataset.v);r.days.sort();saveRules();break}
   case'rule':{const k=el.dataset.k;if(el.type==='number'){const v=+el.value;if(!(v>0))break;RULES[k]=v}else{if(!el.value)break;RULES[k]=el.value}saveRules();break}
   case'pin':{const v=el.value.trim();if(!/^\d{5}$/.test(v)){toast('הקוד צריך להיות 5 ספרות');render();break}try{await rpc('roster_set_pin',{p_token:TOKEN,p_kind:el.dataset.kind,p_id:el.dataset.id,p_pin:v});setPinLocal(el.dataset.kind,el.dataset.id,v);toast('הקוד נשמר')}catch(e){toast(e.message);render()}break}
   case'formEmp':FORM_EMP=el.value;render();break;
