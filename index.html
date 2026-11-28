@@ -98,24 +98,28 @@ textarea{width:100%;min-height:80px}
 .scroll{overflow-x:auto}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--muted);margin-top:8px}
 /* Printable sheet */
-#sheet{display:none;background:#fff;color:#111;padding:10px;border-radius:10px;position:relative;min-width:960px}
+#sheet{display:none;background:#fff;color:#000;padding:10px;border-radius:10px;position:relative;min-width:1060px;font-weight:400;--pf:14px}
+#sheet.bold *{font-weight:700!important}
 body.tab-print #sheet{display:block}
-#sheet h1{font-size:18px;margin:0}#sheet .sh{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px}
-#sheet table{table-layout:fixed;font-size:11px}
-#sheet th,#sheet td{border:1px solid #888;vertical-align:top;padding:3px}
-#sheet thead th{background:#163a63;color:#fff;font-size:12px}
-#sheet th.lab{width:64px;background:#eef1f5;color:#111;font-size:11px}
+#sheet h1{font-size:calc(var(--pf)*1.7);margin:0}#sheet .sh{font-size:calc(var(--pf)*1.1)}#sheet .sh{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px}
+#sheet table{table-layout:fixed;font-size:var(--pf);line-height:1.35}
+#sheet th,#sheet td{border:1.5px solid #555;vertical-align:top;padding:4px}
+#sheet thead th{background:#163a63;color:#fff;font-size:1.1em}
+#sheet th.lab{width:5.5em;background:#eef1f5;color:#000;font-size:.95em}
 #sheet .yr{background:#fff1a0;border:1px solid #d9bf2b;border-radius:3px;margin:1px 0;padding:0 3px;font-weight:700;text-align:center;direction:ltr}
 #sheet .yr.ex{text-decoration:line-through;opacity:.6}
 #sheet .slot{border-bottom:1px dotted #aaa;padding:2px 0}#sheet .slot:last-child{border:0}
 #sheet .pq{background:#cdeec8;border:1px dashed #3c9a4a;border-radius:3px;padding:0 3px;margin:1px 0;font-weight:700}
-#sheet .rl{color:#555}
+#sheet .rl{color:#333}
+#sheet span[dir=ltr]{white-space:nowrap;unicode-bidi:isolate}
+#sheet .slot>div,#sheet .pq{margin:2px 0}
 #sheet .fri{margin-top:3px;font-weight:700;color:#b42318;border-top:2px solid #b42318}
 #sheet .wm{position:absolute;inset:0;display:grid;place-items:center;font-size:140px;font-weight:800;color:rgba(180,35,24,.07);transform:rotate(-18deg);pointer-events:none}
-#sheet .hrs{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:11.5px}
+#sheet .hrs{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:var(--pf)}
 #sheet .hrs span{white-space:nowrap}
 @media print{
- @page{size:A4 landscape;margin:7mm}
+ @page{size:A4 landscape;margin:6mm}
+ body{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  body{background:#fff}
  .app,.toast{display:none!important}
  #sheet{display:block!important;min-width:0;padding:0}
@@ -163,6 +167,7 @@ let TOKEN=null,ROLE=null,ME=null,TAB=null,FORM_EMP=null,SPLIT=null,EXT=null,ARM=
 let WEEK=(()=>{const d=new Date();d.setHours(12);d.setDate(d.getDate()+(7-d.getDay()));return iso(d)})();
 let S={emps:[],avail:{},demands:[],assign:[],ctx:[],prev:[],staff:[],status:'draft',approvedAt:null,settings:{},rev:null,demandsSentAt:null};
 let W=null; // worker data
+let PRINT={size:14,bold:true};try{Object.assign(PRINT,JSON.parse(localStorage.getItem('roster-print')||'{}'))}catch(e){}
 try{const u=new URL(location.href);const k=u.searchParams.get('k');if(k){TOKEN=k;localStorage.setItem('roster-token',k)}else TOKEN=localStorage.getItem('roster-token')}catch(e){}
 const dlabel=d=>{const x=new Date(addDays(WEEK,d)+'T12:00:00');return pad(x.getDate())+'.'+pad(x.getMonth()+1)};
 const weekLabel=()=>`${dlabel(0)}–${dlabel(6)}.${new Date(addDays(WEEK,6)+'T12:00:00').getFullYear()}`;
@@ -555,7 +560,9 @@ function vSettings(){return`<div style="max-width:720px;margin-inline:auto"><div
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
  ${vCustom()}
  <div class="card"><p class="muted">הגדרות של כל עובד (תפקידים, ימים, שעות סיום קבועות) נמצאות בלשונית "צוות וקודים".</p></div></div>`}
-function vPrintBar(){return`<div class="card status"><div><b>דף שבועי · A4 לרוחב</b><div class="muted">להדפסה או לשמירה כ־PDF.</div></div><button class="b pri" data-act="print">הדפסה / PDF</button></div>`}
+function vPrintBar(){return`<div class="card status"><div><b>דף שבועי · A4 לרוחב</b><div class="muted">שנו את גודל הטקסט עד שהדף נראה טוב. אם בהדפסה הוא גולש לשני עמודים – הקטינו קצת.</div></div>
+ <div class="row"><span>גודל טקסט</span><button class="b sm" data-act="pSize" data-v="-1" aria-label="הקטנה">A−</button><b style="min-width:2.5em;text-align:center">${PRINT.size}</b><button class="b sm" data-act="pSize" data-v="1" aria-label="הגדלה">A+</button>
+ <label><input type="checkbox" data-act="pBold"${PRINT.bold?' checked':''}> הכל בבולד</label><button class="b pri" data-act="print">הדפסה / PDF</button></div></div>`}
 function vSheet(){
  const bys=(a,b)=>toMin(a.s)-toMin(b.s);
  const req=d=>S.demands.filter(x=>x.d===d&&x.kind!=='patrol').sort(bys).map(x=>`<div class="yr ${x.excluded?'ex':''}">${x.s}–${x.e}</div>`).join('');
@@ -589,7 +596,7 @@ function render(){
  if(ERR){view.innerHTML=`<div class="card center"><p class="err">${esc(ERR)}</p><button class="b" data-act="reload">ניסיון נוסף</button></div>`;return}
  const V={mine:vMine,marina:vMarina,form:vForm,req:vReq,team:vTeam,settings:vSettings,print:vPrintBar}[TAB];
  view.innerHTML=V?V():'';
- document.getElementById('sheet').innerHTML=ROLE==='manager'?vSheet():'';
+ const sh=document.getElementById('sheet');sh.innerHTML=ROLE==='manager'?vSheet():'';sh.style.setProperty('--pf',PRINT.size+'px');sh.classList.toggle('bold',!!PRINT.bold);
 }
 let tt;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2800)}
 function touch(){S.assign=S.assign.filter(a=>dem$(a.dem));if(ROLE==='manager'){S.status='draft';S.approvedAt=null}scheduleSave();render()}
@@ -642,6 +649,7 @@ document.addEventListener('click',async ev=>{
   case'rulesReset':RULES=Object.assign({},RULE_DEFAULTS,{custom:RULES.custom||[]});await saveRules();break;
   case'crAdd':{const D={cover:{t:'cover',op:'min',n:1,who:'armed',from:'08:00',to:'20:00',days:ALL.slice(),block:false},bounds:{t:'bounds',who:'all',notBefore:'',notAfter:'',days:ALL.slice()},afterNight:{t:'afterNight',who:'all',nextDayOff:true,hours:0},maxCount:{t:'maxCount',who:'all',n:3,what:'night',period:'week'}}[b.dataset.t];RULES.custom=(RULES.custom||[]).concat([Object.assign({on:true},D)]);await saveRules();break}
   case'crDel':{RULES.custom.splice(+b.dataset.i,1);await saveRules();break}
+  case'pSize':PRINT.size=Math.max(9,Math.min(22,PRINT.size+(+b.dataset.v)));try{localStorage.setItem('roster-print',JSON.stringify(PRINT))}catch(e){}render();break;
   case'print':window.print();break;
  }}catch(e){if(act==='login'){ERR=e.message;render()}else toast('שגיאה: '+e.message);b.disabled=false}
 });
@@ -659,6 +667,7 @@ document.addEventListener('change',async ev=>{
   case'crDay':{const r=RULES.custom[+el.dataset.i];r.days=r.days||ALL.slice();toggle(r.days,+el.dataset.v);r.days.sort();saveRules();break}
   case'rule':{const k=el.dataset.k;if(el.type==='number'){const v=+el.value;if(!(v>0))break;RULES[k]=v}else{if(!el.value)break;RULES[k]=el.value}saveRules();break}
   case'pin':{const v=el.value.trim();if(!/^\d{5}$/.test(v)){toast('הקוד צריך להיות 5 ספרות');render();break}try{await rpc('roster_set_pin',{p_token:TOKEN,p_kind:el.dataset.kind,p_id:el.dataset.id,p_pin:v});setPinLocal(el.dataset.kind,el.dataset.id,v);toast('הקוד נשמר')}catch(e){toast(e.message);render()}break}
+  case'pBold':PRINT.bold=el.checked;try{localStorage.setItem('roster-print',JSON.stringify(PRINT))}catch(e){}render();break;
   case'formEmp':FORM_EMP=el.value;render();break;
   case'demS':case'demE':{const x=dem$(id);x[act==='demS'?'s':'e']=el.value;if(x.kind!=='patrol')x.kind=kindOf(x.s,x.e);touch();break}
   case'ovS':case'ovE':{const x=dem$(id);x.ov=Object.assign({s:'',e:''},x.ov||{});x.ov[act==='ovS'?'s':'e']=el.value;if(!x.ov.s&&!x.ov.e)x.ov=null;touch();break}
