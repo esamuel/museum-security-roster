@@ -165,7 +165,7 @@ const T=x=>`<span class="t">${x}</span>`;
 const fmtTs=t=>{if(!t)return'';const d=new Date(t);return`${pad(d.getDate())}.${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
 
 /* ---------- session ---------- */
-let TOKEN=null,ROLE=null,ME=null,TAB=null,FORM_EMP=null,SPLIT=null,EXT=null,ARM=null,LOADING=true,ERR=null;
+let SCAN=null,TOKEN=null,ROLE=null,ME=null,TAB=null,FORM_EMP=null,SPLIT=null,EXT=null,ARM=null,LOADING=true,ERR=null;
 let WEEK=(()=>{const d=new Date();d.setHours(12);d.setDate(d.getDate()+(7-d.getDay()));return iso(d)})();
 let S={emps:[],avail:{},demands:[],assign:[],ctx:[],prev:[],staff:[],status:'draft',approvedAt:null,settings:{},rev:null,demandsSentAt:null};
 let W=null; // worker data
@@ -501,10 +501,34 @@ function vForm(){
  <p><label>הערה<textarea id="fNote">${esc(av?.note||'')}</textarea></label></p>
  <div class="row"><button class="b pri" data-act="mgrAvail">שמירת זמינות</button>${av?`<button class="b ${ARM==='clrAv'?'warn':''}" data-act="mgrAvailClear">${ARM==='clrAv'?'ללחוץ שוב למחיקה':'מחיקת הזמינות'}</button>`:''}</div></div>`;
 }
+async function scanFile(file){
+ SCAN={busy:true,rows:[],notes:''};render();
+ try{
+  const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file)});
+  const sc=Math.min(1,1800/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);const b64=c.toDataURL('image/jpeg',0.85).split(',')[1];
+  const r=await fetch(`${CFG.url}/functions/v1/roster-scan`,{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify({token:TOKEN,week:WEEK,image:b64,mediaType:'image/jpeg'})});
+  const t=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(t.error==='missing_api_key'?'מפתח ה־API לא הוגדר בשרת':t.error==='not_authorized'?'אין הרשאה':t.detail||t.error||'שגיאה בקריאת המסמך');
+  SCAN={busy:false,rows:(t.rows||[]).sort((a,b)=>a.d-b.d||toMin(a.s)-toMin(b.s)),notes:t.notes||'',mode:'replace'};
+  if(!SCAN.rows.length)toast('לא זוהו שעות במסמך – נסו צילום ישר וברור יותר');
+ }catch(e){SCAN=null;toast('הקריאה נכשלה: '+e.message)}
+ render();
+}
+function vScan(){
+ if(!SCAN)return'';
+ if(SCAN.busy)return`<div class="card" style="border-color:var(--blue)"><h3>📷 קורא את המסמך…</h3><p class="muted">זה לוקח כ־10–20 שניות.</p></div>`;
+ return`<div class="card" style="border-color:var(--blue)"><h3>📷 מה זוהה במסמך – בדקו לפני עדכון</h3>
+ ${SCAN.notes?`<p class="wrn">${esc(SCAN.notes)}</p>`:''}
+ <div class="days">${ALL.map(d=>`<div><b>${DAYS[d]} ${dlabel(d)}</b>${SCAN.rows.map((r,i)=>r.d!==d?'':`<div class="row" style="margin:4px 0"><input type="time" step="900" data-act="scanT" data-i="${i}" data-k="s" value="${r.s}" aria-label="התחלה">–<input type="time" step="900" data-act="scanT" data-i="${i}" data-k="e" value="${r.e}" aria-label="סיום"><button class="ic" data-act="scanDel" data-i="${i}" aria-label="מחיקה">✕</button></div>`).join('')}<button class="b sm" data-act="scanAdd" data-d="${d}">+ שורה</button></div>`).join('')}</div>
+ <div class="row" style="margin-top:10px"><label><input type="radio" name="scanMode" data-act="scanMode" value="replace"${SCAN.mode!=='add'?' checked':''}> להחליף את הדרישות הקיימות (הסיור נשאר)</label><label><input type="radio" name="scanMode" data-act="scanMode" value="add"${SCAN.mode==='add'?' checked':''}> להוסיף לקיימות</label></div>
+ <div class="row" style="margin-top:8px"><button class="b pri" data-act="scanApply">עדכון הדרישות (${SCAN.rows.length})</button><button class="b" data-act="scanCancel">ביטול</button></div></div>`;
+}
 function vReq(){
  const mgr=ROLE==='manager',pw=S.prev.find(p=>p.week===addDays(WEEK,-7));
  return`<div class="card status"><div><h2 style="margin:0">דרישות כוח אדם · ${T(weekLabel())}</h2><p class="muted" style="margin:4px 0 0">${S.demandsSentAt?`עודכן ${fmtTs(S.demandsSentAt)}`:'טרם נשלחו דרישות'} · השינויים נשמרים ונשלחים למרינה אוטומטית. סיור משובץ בנפרד.</p></div>
- ${!S.demands.length&&pw&&(pw.demands||[]).length?'<button class="b pri" data-act="copyPrev">העתקה מהשבוע הקודם</button>':''}</div>
+ <div class="row"><label class="b pri" style="display:inline-flex;align-items:center;cursor:pointer">📷 צילום מסמך<input type="file" accept="image/*" data-act="scanFile" style="display:none"></label>${!S.demands.length&&pw&&(pw.demands||[]).length?'<button class="b" data-act="copyPrev">העתקה מהשבוע הקודם</button>':''}</div></div>
+ ${vScan()}
  <div class="days">${ALL.map(d=>`<div class="card"><h3>${DAYS[d]} <span class="muted">${dlabel(d)}</span></h3>
  ${S.demands.filter(x=>x.d===d&&(mgr||x.kind!=='patrol')).map(x=>{const f=eff(x);return`<div class="dem"><div class="row"><span class="k" style="min-width:5em">${KIND[x.kind]}</span>
  <input type="time" step="900" data-act="demS" data-id="${x.id}" value="${x.s}" aria-label="התחלה">–<input type="time" step="900" data-act="demE" data-id="${x.id}" value="${x.e}" aria-label="סיום">
@@ -635,6 +659,12 @@ document.addEventListener('click',async ev=>{
    const r=await rpc('roster_save_employee',{p_token:TOKEN,p_id:null,p_name:name,p_settings:st,p_sort:900+S.emps.length});
    const emp=Object.assign({},st,{id:r.id,name:r.name,token:r.token,pin:r.pin,sort:r.sort});S.emps.push(emp);
    const cv=coverFor(emp,dem,EXT.s,EXT.e);S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:emp.id,s:EXT.s,e:cv.x||EXT.e,role:roleFor(emp,dem.kind)||'lobby',manual:true});EXT=null;touch();toast(`${name} שובץ – נוסף כעובד חיצוני`);break}
+  case'scanDel':SCAN.rows.splice(+b.dataset.i,1);render();break;
+  case'scanAdd':SCAN.rows.push({d:+b.dataset.d,s:'08:00',e:'20:00'});render();break;
+  case'scanCancel':SCAN=null;render();break;
+  case'scanApply':{const add=SCAN.rows.map(r=>({id:uid(),d:r.d,s:r.s,e:r.e,kind:kindOf(r.s,r.e),excluded:false,ov:null}));
+   if(SCAN.mode==='add')S.demands=S.demands.concat(add);else{const keep=S.demands.filter(x=>x.kind==='patrol');const gone=new Set(S.demands.filter(x=>x.kind!=='patrol').map(x=>x.id));S.assign=S.assign.filter(a=>!gone.has(a.dem));S.demands=keep.concat(add)}
+   const n=add.length;SCAN=null;touch();toast(`עודכנו ${n} דרישות מהמסמך`);break}
   case'pinRandom':{const r=await rpc('roster_set_pin',{p_token:TOKEN,p_kind:b.dataset.kind,p_id:b.dataset.id,p_pin:null});setPinLocal(b.dataset.kind,b.dataset.id,r.pin);toast('נוצר קוד חדש: '+r.pin);break}
   case'wkPrev':case'wkNext':flushThen(()=>{WEEK=addDays(WEEK,act==='wkPrev'?-7:7);SPLIT=null;loadWeek()});break;
   case'reload':flushThen(loadWeek);break;
@@ -682,6 +712,9 @@ document.addEventListener('change',async ev=>{
   case'rule':{const k=el.dataset.k;if(el.type==='number'){const v=+el.value;if(!(v>0))break;RULES[k]=v}else{if(!el.value)break;RULES[k]=el.value}saveRules();break}
   case'pin':{const v=el.value.trim();if(!/^\d{5}$/.test(v)){toast('הקוד צריך להיות 5 ספרות');render();break}try{await rpc('roster_set_pin',{p_token:TOKEN,p_kind:el.dataset.kind,p_id:el.dataset.id,p_pin:v});setPinLocal(el.dataset.kind,el.dataset.id,v);toast('הקוד נשמר')}catch(e){toast(e.message);render()}break}
   case'pSet':{const k=el.dataset.k;PRINT[k]=el.type==='checkbox'?el.checked:+el.value;savePrint();render();break}
+  case'scanFile':{const f=el.files&&el.files[0];el.value='';if(f)scanFile(f);break}
+  case'scanT':{const r=SCAN.rows[+el.dataset.i];if(el.value)r[el.dataset.k]=el.value;break}
+  case'scanMode':SCAN.mode=el.value;break;
   case'formEmp':FORM_EMP=el.value;render();break;
   case'demS':case'demE':{const x=dem$(id);x[act==='demS'?'s':'e']=el.value;if(x.kind!=='patrol')x.kind=kindOf(x.s,x.e);touch();break}
   case'ovS':case'ovE':{const x=dem$(id);x.ov=Object.assign({s:'',e:''},x.ov||{});x.ov[act==='ovS'?'s':'e']=el.value;if(!x.ov.s&&!x.ov.e)x.ov=null;touch();break}
