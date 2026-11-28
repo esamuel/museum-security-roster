@@ -398,7 +398,7 @@ function deadlineText(){const dl=new Date(addDays(WEEK,-3)+'T'+RULES.publishHour
 function empOptions(sel){return S.emps.map(e=>`<option value="${esc(e.id)}"${e.id===sel?' selected':''}>${esc(e.name)}</option>`).join('')}
 function availRows(days,night){
  return ALL.map(d=>{const w=days[d];return`<div class="frow"><input type="checkbox" data-f="on" data-d="${d}" id="fd${d}"${w?' checked':''}><label for="fd${d}"><b>${DAYS[d]}</b> <span class="muted">${dlabel(d)}</span></label>
- <input type="time" step="900" data-f="f" data-d="${d}" value="${w?.f||(night?'20:00':'08:00')}" aria-label="משעה"><span>–</span><input type="time" step="900" data-f="t" data-d="${d}" value="${w?.t||(night?'08:00':'20:00')}" aria-label="עד שעה"></div>`}).join('');
+ <input type="time" step="900" data-f="f" data-d="${d}" value="${w?.f||(night?'20:00':'08:00')}" aria-label="משעה"><span>–</span><input type="time" step="900" data-f="t" data-d="${d}" value="${w?.t||(night?'08:00':RULES.lateEnd||'21:00')}" aria-label="עד שעה"></div>`}).join('');
 }
 function readAvailForm(){const days={};ALL.forEach(d=>{if(document.querySelector(`[data-f=on][data-d="${d}"]`).checked){const f=document.querySelector(`[data-f=f][data-d="${d}"]`).value,t=document.querySelector(`[data-f=t][data-d="${d}"]`).value;if(f&&t)days[d]={f,t}}});return days}
 
@@ -426,12 +426,13 @@ function hoursTable(){
  return`<table class="tbl"><thead><tr><th>עובד</th><th>ימים</th><th>שעות</th><th>תקרה</th></tr></thead><tbody>${S.emps.map(e=>{const h=empHours(e.id),d=empDays(e.id),cap=Math.min(RULES.weekCap,+e.maxWeek||RULES.weekCap);return`<tr><td>${esc(e.name)}</td><td class="n ${d>(+e.maxDays||RULES.maxDays)+(e.extraDay?1:0)?'over':''}">${d}</td><td class="n ${h>cap*60?'over':''}">${hm(h)}</td><td class="n">${cap}:00</td></tr>`}).join('')}</tbody></table>`;
 }
 function shortageCard(){
- const by={},days={};let tot=0;
- for(const dem of demList()){if(dem.excluded)continue;for(const[g0,g1]of gapsOf(dem)){const m=g1-g0,k=dem.opening?'פתיחה':KIND[dem.kind];tot+=m;by[k]=(by[k]||0)+m;(days[dem.d]=days[dem.d]||[]).push(`${k} ${T(hhmm(g0)+'–'+hhmm(g1))}`)}}
+ const by={},days={},plain={};let tot=0;
+ for(const dem of demList()){if(dem.excluded)continue;for(const[g0,g1]of gapsOf(dem)){const m=g1-g0,k=dem.opening?'פתיחה':KIND[dem.kind];tot+=m;by[k]=(by[k]||0)+m;(days[dem.d]=days[dem.d]||[]).push(`${k} ${T(hhmm(g0)+'–'+hhmm(g1))}`);(plain[dem.d]=plain[dem.d]||[]).push(`${k} ${hhmm(g0)}–${hhmm(g1)} (${hm(m)} ש׳)`)}}
  const free=S.emps.filter(e=>S.avail[e.id]).map(e=>{const cap=Math.min(RULES.weekCap,+e.maxWeek||RULES.weekCap)*60,h=empHours(e.id),dl=(+e.maxDays||RULES.maxDays)+(e.extraDay?1:0)-empDays(e.id);return{e,left:cap-h,dl}}).filter(x=>x.left>=60&&x.dl>0);
  if(!S.demands.length)return'';
  if(!tot)return`<div class="card" style="border-color:var(--gb)"><h3 style="color:var(--gb);margin:0">✓ כל המשמרות מכוסות</h3></div>`;
- return`<div class="card" style="border-color:var(--gb)"><h3>מה חסר</h3>
+ const msg=`חוסרים בסידור האבטחה – מוזיאון ארץ ישראל\nשבוע ${weekLabel()}\n\n`+ALL.filter(d=>plain[d]).map(d=>`${DAYS[d]} ${dlabel(d)}:\n`+plain[d].map(x=>'• '+x).join('\n')).join('\n\n')+`\n\nסה״כ חסר: ${hm(tot)} שעות (כ־${Math.ceil(tot/720)} משמרות של 12 ש׳)`;
+ return`<div class="card" style="border-color:var(--gb)"><div class="row" style="justify-content:space-between"><h3 style="margin:0">מה חסר</h3><div class="row"><a class="b sm" style="text-decoration:none;display:inline-flex;align-items:center" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">שליחה לבן-ביטחון בוואטסאפ</a><button class="b sm" data-act="copy" data-v="${esc(msg)}">העתקת רשימת החוסרים</button></div></div>
  <p style="font-size:18px;margin:4px 0"><b>חסרות ${hm(tot)} שעות</b> · בערך <b>${Math.ceil(tot/720)}</b> משמרות של 12 ש׳</p>
  <div class="chips">${Object.entries(by).map(([k,m])=>`<span class="chip wait">${k}: ${hm(m)} ש׳</span>`).join('')}</div>
  <ul style="margin:8px 0 0;padding-inline-start:18px">${ALL.filter(d=>days[d]).map(d=>`<li><b>${DAYS[d]} ${dlabel(d)}:</b> ${days[d].join(' · ')}</li>`).join('')}</ul>
@@ -624,7 +625,7 @@ document.addEventListener('click',async ev=>{
   case'addEmp':{const r=await rpc('roster_save_employee',{p_token:TOKEN,p_id:null,p_name:'עובד חדש',p_settings:{armed:false,roles:['lobby'],maxWeek:60,maxDays:5,allowedDays:ALL.slice(),dayMaxEnd:{},mustDays:[],weeklyAvail:false},p_sort:S.emps.length+1});toast('נוסף עובד – עדכנו שם והגדרות');await flushThen(loadWeek);break}
   case'delEmp':if(arm('del'+id)){await rpc('roster_delete_employee',{p_token:TOKEN,p_id:id});S.assign=S.assign.filter(a=>a.emp!==id);scheduleSave();await flushThen(loadWeek)}break;
   case'resetLink':if(arm('rl'+id)){const r=await rpc('roster_reset_link',{p_token:TOKEN,p_id:id});emp$(id).token=r.token;render();toast('נוצר קישור חדש – הקישור הישן כבר לא עובד (הקוד נשאר)')}break;
-  case'copy':try{await navigator.clipboard.writeText(b.dataset.v);toast('הקישור הועתק')}catch(e){toast('לא הצלחתי להעתיק – סמנו את הקישור ידנית')}break;
+  case'copy':try{await navigator.clipboard.writeText(b.dataset.v);toast('הועתק')}catch(e){toast('לא הצלחתי להעתיק – סמנו את הקישור ידנית')}break;
   case'rulesReset':RULES=Object.assign({},RULE_DEFAULTS,{custom:RULES.custom||[]});await saveRules();break;
   case'crAdd':{const D={cover:{t:'cover',op:'min',n:1,who:'armed',from:'08:00',to:'20:00',days:ALL.slice(),block:false},bounds:{t:'bounds',who:'all',notBefore:'',notAfter:'',days:ALL.slice()},afterNight:{t:'afterNight',who:'all',nextDayOff:true,hours:0},maxCount:{t:'maxCount',who:'all',n:3,what:'night',period:'week'}}[b.dataset.t];RULES.custom=(RULES.custom||[]).concat([Object.assign({on:true},D)]);await saveRules();break}
   case'crDel':{RULES.custom.splice(+b.dataset.i,1);await saveRules();break}
