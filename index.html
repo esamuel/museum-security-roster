@@ -171,7 +171,7 @@ async function rpc(fn,args){
  let r;try{r=await fetch(`${CFG.url}/rest/v1/rpc/${fn}`,{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)})}
  catch(e){throw new Error('אין חיבור לאינטרנט')}
  const t=await r.json().catch(()=>null);
- if(!r.ok){const m=(t&&t.message)||'';throw new Error(m.includes('conflict')?'conflict':m.includes('not_authorized')?'not_authorized':m||'שגיאת שרת')}
+ if(!r.ok){const m=(t&&t.message)||'';const MAP={pin_taken:'הקוד הזה כבר תפוס – בחרו קוד אחר',pin_format:'הקוד צריך להיות 5 ספרות',too_many_attempts:'יותר מדי ניסיונות שגויים – נסו שוב בעוד 10 דקות'};const k=Object.keys(MAP).find(x=>m.includes(x));throw new Error(m.includes('conflict')?'conflict':m.includes('not_authorized')?'not_authorized':k?MAP[k]:m||'שגיאת שרת')}
  return t;
 }
 
@@ -191,7 +191,7 @@ async function loadWeek(){
    const wk=r.week||{};
    S.demands=wk.demands||[];S.assign=wk.assign||[];S.status=wk.status||'draft';S.approvedAt=wk.approved_at||null;S.settings=wk.settings||{};S.rev=wk.rev??null;S.demandsSentAt=wk.demands_sent_at||null;
    S.prev=r.prev||[];S.staff=r.staff||[];
-   S.emps=(r.employees||[]).map(e=>Object.assign({maxWeek:RULES.weekCap,maxDays:RULES.maxDays,allowedDays:ALL.slice(),dayMaxEnd:{},mustDays:[],roles:[],armed:false,prevSat:0},e.settings||{},{id:e.id,name:e.name,token:e.token,sort:e.sort}));
+   S.emps=(r.employees||[]).map(e=>Object.assign({maxWeek:RULES.weekCap,maxDays:RULES.maxDays,allowedDays:ALL.slice(),dayMaxEnd:{},mustDays:[],roles:[],armed:false,prevSat:0},e.settings||{},{id:e.id,name:e.name,token:e.token,pin:e.pin,sort:e.sort}));
    S.avail={};for(const a of (r.availability||[]))S.avail[a.employee_id]={submitted:true,at:a.submitted_at,by:a.submitted_by,note:a.note,days:a.days||{}};
    const pw=S.prev.find(p=>p.week===addDays(WEEK,-7));
    S.ctx=pw?(pw.assign||[]).filter(a=>a.d>=5).map((a,i)=>Object.assign({},a,{id:'ctx'+i,d:a.d-7,ctx:true})):[];
@@ -446,14 +446,15 @@ function vReq(){
  ${d===5?`<p class="muted">מ־${RULES.friEnd} הלובי סגור – משבצת אחמ״שית נוצרת אוטומטית עד סוף הדרישה.</p>`:''}
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="demAdd" data-d="${d}" data-k="day">+ דרישה</button>${mgr?`<button class="b sm" data-act="demAdd" data-d="${d}" data-k="patrol">+ סיור</button>`:''}</div></div>`).join('')}</div>`;
 }
+function setPinLocal(kind,id,pin){if(kind==='emp'){const e=emp$(id);if(e)e.pin=pin}else{const s=(S.staff||[]).find(x=>x.token===id);if(s)s.pin=pin}render()}
 function linkOf(t){return location.origin+location.pathname+'?k='+t}
-function linkRow(label,t,extra=''){const l=linkOf(t),wa='https://wa.me/?text='+encodeURIComponent(`הקישור האישי שלך לסידור העבודה של צוות האבטחה:\n${l}`);
- return`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0"><div><b>${esc(label)}</b><div class="link">${esc(l)}</div></div><div class="row"><button class="b sm" data-act="copy" data-v="${esc(l)}">העתקה</button><a class="b sm" style="text-decoration:none;display:inline-flex;align-items:center" href="${wa}" target="_blank" rel="noopener">וואטסאפ</a>${extra}</div></div>`}
+function linkRow(label,t,pin,kind,id,extra=''){const site=location.origin+location.pathname,l=linkOf(t),wa='https://wa.me/?text='+encodeURIComponent(`סידור העבודה של צוות האבטחה:\n${site}\nהקוד האישי שלך: ${pin||''}`);
+ return`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0"><div><b>${esc(label)}</b><div class="row" style="margin-top:4px"><span class="muted">קוד:</span><input type="text" inputmode="numeric" maxlength="5" data-act="pin" data-kind="${kind}" data-id="${esc(id)}" value="${esc(pin||'')}" style="direction:ltr;width:5.5em;font-size:18px;letter-spacing:3px;text-align:center" aria-label="קוד כניסה"><button class="b sm" data-act="pinRandom" data-kind="${kind}" data-id="${esc(id)}">קוד אקראי</button></div><div class="link">${esc(l)}</div></div><div class="row"><button class="b sm" data-act="copy" data-v="${esc(`${site}\nקוד: ${pin||''}`)}">העתקה</button><a class="b sm" style="text-decoration:none;display:inline-flex;align-items:center" href="${wa}" target="_blank" rel="noopener">וואטסאפ</a>${extra}</div></div>`}
 function vTeam(){
  const dsel=(emp,k,arr)=>`<div class="dsel">${ALL.map(d=>`<label><input type="checkbox" data-act="emp" data-id="${emp.id}" data-k="${k}" data-v="${d}"${(arr||[]).includes(d)?' checked':''}>${DAYS[d]}</label>`).join('')}</div>`;
- return`<div class="card"><h2>קישורים אישיים</h2><p class="muted">כל עובד נכנס רק עם הקישור שלו ורואה רק את הזמינות והמשמרות שלו. רותי רואה רק את הדרישות. קישור מנהל נותן גישה מלאה – לא להעביר הלאה.</p>
- ${S.emps.map(e=>linkRow(e.name,e.token,`<button class="b sm ${ARM==='rl'+e.id?'warn':''}" data-act="resetLink" data-id="${e.id}">${ARM==='rl'+e.id?'לאשר קישור חדש':'קישור חדש'}</button>`)).join('')}
- ${(S.staff||[]).map(s=>linkRow(`${s.name} · ${s.role==='manager'?'מנהל':'דרישות'}`,s.token)).join('')}</div>
+ return`<div class="card"><h2>קודי כניסה</h2><p class="muted">כל אחד נכנס לאתר עם קוד של 5 ספרות (או עם הקישור האישי שמתחת לשם). כל עובד ורואה רק את הזמינות והמשמרות שלו. רותי רואה רק את הדרישות. קישור מנהל נותן גישה מלאה – לא להעביר הלאה.</p>
+ ${S.emps.map(e=>linkRow(e.name,e.token,e.pin,'emp',e.id,`<button class="b sm ${ARM==='rl'+e.id?'warn':''}" data-act="resetLink" data-id="${e.id}">${ARM==='rl'+e.id?'לאשר קישור חדש':'קישור חדש'}</button>`)).join('')}
+ ${(S.staff||[]).map(s=>linkRow(`${s.name} · ${s.role==='manager'?'מנהל':'דרישות'}`,s.token,s.pin,'staff',s.token)).join('')}</div>
  <div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
  <div class="emp">${RULE_FIELDS.map(([k,l,t])=>`<label class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${l}</span>${t==='num'?`<input type="number" min="1" max="${k==='maxDays'?7:k==='satStreak'?10:k==='weekCap'?80:24}" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`:`<input type="time" step="900" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`}</label>`).join('')}</div>
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
@@ -491,7 +492,7 @@ function vSheet(){
  <div class="hrs"><b>סיכום שבועי:</b>${S.emps.map(e=>`<span>${esc(e.name)} – ${hm(empHours(e.id))} ש׳ · ${empDays(e.id)} ימים</span>`).join('')}</div>
  <div class="hrs" style="color:#555">צהוב = דרישת המקור · ירוק עם ? = משמרת פתוחה · לילה נספר ביום שבו התחיל</div>`;
 }
-function vLogin(){return`<div class="card center"><h2>סידור עבודה – צוות האבטחה</h2>${ERR?`<p class="err">${esc(ERR)}</p>`:''}<p>כדי להיכנס פתחו את הקישור האישי שקיבלתם ממרינה, או הדביקו כאן את הקוד שבסוף הקישור.</p><div class="row" style="justify-content:center"><input type="text" id="codeIn" placeholder="קוד אישי" style="direction:ltr"><button class="b pri" data-act="login">כניסה</button></div></div>`}
+function vLogin(){return`<div class="card center"><h2>סידור עבודה – צוות האבטחה</h2><p>הקלידו את הקוד האישי שלכם (5 ספרות)</p>${ERR?`<p class="err">${esc(ERR)}</p>`:''}<form id="loginForm" class="row" style="justify-content:center"><input type="text" id="codeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="40" placeholder="•••••" style="direction:ltr;font-size:28px;letter-spacing:8px;width:7.5em;text-align:center"><button type="button" class="b pri" data-act="login">כניסה</button></form><p class="muted">אין לכם קוד? בקשו ממרינה.</p></div>`}
 
 const TABS={worker:[['mine','הזמינות והמשמרות שלי']],requester:[['req','דרישות כוח אדם']],manager:[['req','דרישות רותי'],['marina','מסך מרינה'],['form','זמינות עובדים'],['team','צוות וקישורים'],['print','דף שבועי']]};
 function render(){
@@ -499,7 +500,7 @@ function render(){
  const tabs=TABS[ROLE]||[];
  document.getElementById('tabs').innerHTML=tabs.length>1?tabs.map(([k,v])=>`<button data-tab="${k}" class="${k===TAB?'on':''}">${v}</button>`).join(''):'';
  document.getElementById('sub').innerHTML=ROLE?`${esc(ME?.name||'')} · <span class="wk"><button data-act="wkPrev" aria-label="שבוע קודם">‹</button> שבוע ${T(weekLabel())} <button data-act="wkNext" aria-label="שבוע הבא">›</button></span>`:'מוזיאון ארץ ישראל';
- document.getElementById('topRight').innerHTML=ROLE&&ROLE!=='worker'?`<span class="save" id="saveState">${saveState}</span>${ROLE==='manager'?`<span class="badge ${S.status}">${S.status==='approved'?'מאושר':'טיוטה'}</span>`:''}`:'';
+ document.getElementById('topRight').innerHTML=(ROLE&&ROLE!=='worker'?`<span class="save" id="saveState">${saveState}</span>${ROLE==='manager'?`<span class="badge ${S.status}">${S.status==='approved'?'מאושר':'טיוטה'}</span>`:''}`:'')+(ROLE?'<button class="b sm" data-act="logout" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">יציאה</button>':'');
  const view=document.getElementById('view');
  if(!TOKEN||(!ROLE&&!LOADING)){view.innerHTML=vLogin();document.getElementById('sheet').innerHTML='';return}
  if(LOADING){view.innerHTML='<div class="card center">טוען…</div>';return}
@@ -521,7 +522,11 @@ document.addEventListener('click',async ev=>{
  const act=b.dataset.act,id=b.dataset.id,arm=k=>{if(ARM===k){ARM=null;return true}ARM=k;render();return false};
  if(!['clearAll','approve','delEmp','resetLink','mgrAvailClear'].includes(act))ARM=null;
  try{switch(act){
-  case'login':{const v=(document.getElementById('codeIn').value||'').trim().split('k=').pop();if(!v)break;TOKEN=v;try{localStorage.setItem('roster-token',v)}catch(e){}ERR=null;LOADING=true;render();boot();break}
+  case'login':{const v=(document.getElementById('codeIn').value||'').trim().split('k=').pop();if(!v)break;
+   let tok=v;if(/^\d{5}$/.test(v)){const r=await rpc('roster_login',{p_pin:v});if(!r){ERR='קוד שגוי';render();break}tok=r.token}
+   TOKEN=tok;try{localStorage.setItem('roster-token',tok)}catch(e){}ERR=null;LOADING=true;render();boot();break}
+  case'logout':flushThen(()=>{try{localStorage.removeItem('roster-token');history.replaceState(null,'',location.pathname)}catch(e){}TOKEN=null;ROLE=null;ME=null;W=null;ERR=null;LOADING=false;render()});break;
+  case'pinRandom':{const r=await rpc('roster_set_pin',{p_token:TOKEN,p_kind:b.dataset.kind,p_id:b.dataset.id,p_pin:null});setPinLocal(b.dataset.kind,b.dataset.id,r.pin);toast('נוצר קוד חדש: '+r.pin);break}
   case'wkPrev':case'wkNext':flushThen(()=>{WEEK=addDays(WEEK,act==='wkPrev'?-7:7);SPLIT=null;loadWeek()});break;
   case'reload':flushThen(loadWeek);break;
   case'auto':autoSchedule();touch();{const g=checks(issueMap()).gapCount;toast(g?`ההצעה מוכנה · ${g} משמרות פתוחות`:'ההצעה מוכנה · הכל מכוסה')}break;
@@ -543,13 +548,14 @@ document.addEventListener('click',async ev=>{
   case'ovClear':dem$(id).ov=null;touch();break;
   case'addEmp':{const r=await rpc('roster_save_employee',{p_token:TOKEN,p_id:null,p_name:'עובד חדש',p_settings:{armed:false,roles:['lobby'],maxWeek:60,maxDays:5,allowedDays:ALL.slice(),dayMaxEnd:{},mustDays:[],weeklyAvail:false},p_sort:S.emps.length+1});toast('נוסף עובד – עדכנו שם והגדרות');await flushThen(loadWeek);break}
   case'delEmp':if(arm('del'+id)){await rpc('roster_delete_employee',{p_token:TOKEN,p_id:id});S.assign=S.assign.filter(a=>a.emp!==id);scheduleSave();await flushThen(loadWeek)}break;
-  case'resetLink':if(arm('rl'+id)){const r=await rpc('roster_reset_link',{p_token:TOKEN,p_id:id});emp$(id).token=r.token;render();toast('נוצר קישור חדש – הישן כבר לא עובד')}break;
+  case'resetLink':if(arm('rl'+id)){const r=await rpc('roster_reset_link',{p_token:TOKEN,p_id:id});emp$(id).token=r.token;render();toast('נוצר קישור חדש – הקישור הישן כבר לא עובד (הקוד נשאר)')}break;
   case'copy':try{await navigator.clipboard.writeText(b.dataset.v);toast('הקישור הועתק')}catch(e){toast('לא הצלחתי להעתיק – סמנו את הקישור ידנית')}break;
   case'rulesReset':RULES=Object.assign({},RULE_DEFAULTS);await saveRules();break;
   case'print':window.print();break;
- }}catch(e){toast('שגיאה: '+e.message);b.disabled=false}
+ }}catch(e){if(act==='login'){ERR=e.message;render()}else toast('שגיאה: '+e.message);b.disabled=false}
 });
-document.addEventListener('change',ev=>{
+document.addEventListener('submit',ev=>{if(ev.target.id==='loginForm'){ev.preventDefault();document.querySelector('[data-act=login]').click()}});
+document.addEventListener('change',async ev=>{
  const el=ev.target,act=el.dataset.act;if(!act)return;const id=el.dataset.id;
  switch(act){
   case'segEmp':{const a=a$(id),emp=emp$(el.value),dem=dem$(a.dem);a.emp=el.value;if(!(emp.roles||[]).includes(a.role))a.role=roleFor(emp,dem.kind)||(emp.roles||[])[0]||a.role;a.manual=true;touch();break}
@@ -559,6 +565,7 @@ document.addEventListener('change',ev=>{
   case'gapPick':{const dem=dem$(el.dataset.dem),s=+el.dataset.s,e=+el.dataset.e,emp=emp$(el.value);if(!emp)break;const r=coverFor(emp,dem,s,e);
    S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:emp.id,s,e:r.x||e,role:r.role||roleFor(emp,dem.kind)||(emp.roles||[])[0]||'lobby',manual:true});touch();break}
   case'rule':{const k=el.dataset.k;if(el.type==='number'){const v=+el.value;if(!(v>0))break;RULES[k]=v}else{if(!el.value)break;RULES[k]=el.value}saveRules();break}
+  case'pin':{const v=el.value.trim();if(!/^\d{5}$/.test(v)){toast('הקוד צריך להיות 5 ספרות');render();break}try{await rpc('roster_set_pin',{p_token:TOKEN,p_kind:el.dataset.kind,p_id:el.dataset.id,p_pin:v});setPinLocal(el.dataset.kind,el.dataset.id,v);toast('הקוד נשמר')}catch(e){toast(e.message);render()}break}
   case'formEmp':FORM_EMP=el.value;render();break;
   case'demS':case'demE':{const x=dem$(id);x[act==='demS'?'s':'e']=el.value;if(x.kind!=='patrol')x.kind=kindOf(x.s,x.e);touch();break}
   case'ovS':case'ovE':{const x=dem$(id);x.ov=Object.assign({s:'',e:''},x.ov||{});x.ov[act==='ovS'?'s':'e']=el.value;if(!x.ov.s&&!x.ov.e)x.ov=null;touch();break}

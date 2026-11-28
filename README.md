@@ -2,7 +2,7 @@
 
 Weekly roster web app for the museum security team. Single static page (`index.html`, Hebrew RTL) backed by Supabase.
 
-## Roles (personal links `?k=<token>`)
+## Roles (5-digit login code, or personal link `?k=<token>`)
 - **Worker** – submits weekly availability and sees only their own approved shifts.
 - **Requester (Ruti)** – enters the week's staffing requests only.
 - **Manager (Marina)** – everything: requests, availability, auto-schedule, manual edits, split shifts, approval, team settings, scheduling rules, A4 print sheet, personal links.
