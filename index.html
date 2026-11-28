@@ -143,7 +143,7 @@ const ROLES={lobby:'לובי',usher:'סדרן',patrol:'סיור',night:'לילה
 const KIND={day:'משמרת יום',night:'לילה',patrol:'סיור',lead:'אחמ״שית'};
 const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00'};
 let RULES=Object.assign({},RULE_DEFAULTS);
-const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','דרישה שמסתיימת בשעה','time'],['lateStart','…תתחיל בשעה (כשיש שומר פתיחה)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
+const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','משמרת שמסתיימת בשעה','time'],['lateStart','…מתחילה בשעה (עד 12 ש׳; הפתיחה נבדקת בנפרד)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
 const SETTING_KEYS=['armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
 const pad=n=>String(n).padStart(2,'0');
 const toMin=s=>{if(!s)return null;const[h,m]=s.split(':').map(Number);return h*60+m};
@@ -223,7 +223,11 @@ function paintSave(){const el=document.getElementById('saveState');if(el)el.text
 
 /* ---------- requirement → practical window ---------- */
 function demList(){
- const out=S.demands.slice();
+ const out=S.demands.slice(),OT=toMin(RULES.openTime),LE=toMin(RULES.lateEnd),LS=toMin(RULES.lateStart);
+ if(LS>OT)for(const d of ALL){const day=S.demands.filter(x=>x.d===d&&x.kind==='day'&&!x.excluded);
+  const needs=day.some(x=>!(x.ov&&x.ov.s)&&toMin(x.s)===OT&&toMin(x.e)===LE);
+  const covered=day.some(x=>{const f=eff(x);return f.s<=OT&&f.e>=LS});
+  if(needs&&!covered)out.push({id:'open-'+d,d,s:RULES.openTime,e:RULES.lateStart,kind:'day',excluded:false,ov:null,derived:true,opening:true})}
  const FE=toMin(RULES.friEnd),fri=S.demands.filter(x=>x.d===5&&x.kind==='day'&&!x.excluded&&toMin(x.s)<FE&&toMin(x.e)>FE);
  if(fri.length){const end=Math.max(...fri.map(x=>toMin(x.e)));out.push({id:'lead-5',d:5,s:RULES.friEnd,e:hhmm(end),kind:'lead',excluded:false,ov:null,derived:true})}
  return out;
@@ -236,13 +240,7 @@ function eff(dem){
  if(dem.kind==='day'){
   const FE=toMin(RULES.friEnd),OT=toMin(RULES.openTime),LE=toMin(RULES.lateEnd),LS=toMin(RULES.lateStart);
   if(dem.d===5&&e>FE&&s<FE){e=FE;why=`שישי: הלובי עד ${RULES.friEnd}`}
-  if(s===OT&&e===LE&&LS>OT){
-   const same=S.demands.filter(x=>x.d===dem.d&&x.kind==='day'&&!x.excluded&&!(x.ov&&x.ov.s));
-   const opener=same.some(x=>x!==dem&&toMin(x.s)===OT&&toMin(x.e)!==LE);
-   const first=same.find(x=>toMin(x.s)===OT&&toMin(x.e)===LE);
-   if(opener||first!==dem){s=LS;why=`הפתיחה ${RULES.openTime}–${RULES.lateStart} מכוסה ע״י השומר שכבר משובץ`}
-   else why=`אין פתיחה אחרת – הדרישה כוללת את הפתיחה ב־${RULES.openTime}`
-  }
+  if(s===OT&&e===LE&&LS>OT){s=LS;why=`מסתיים ב־${RULES.lateEnd}, לכן מתחיל ב־${RULES.lateStart}. הפתיחה ${RULES.openTime}–${RULES.lateStart} נבדקת בנפרד`}
  }
  return{s,e,why};
 }
@@ -326,13 +324,13 @@ function autoSchedule(){
  S.assign=S.assign.filter(a=>a.manual&&!(bad[a.id]||[]).length);
  const byEff=(a,b)=>eff(a).s-eff(b).s||(eff(b).e-eff(b).s)-(eff(a).e-eff(a).s);
  const order=S.demands.filter(x=>x.kind==='patrol'&&!x.excluded).sort((a,b)=>a.d-b.d);
- for(const d of ALL){order.push(...S.demands.filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'));order.push(...S.demands.filter(x=>x.d===d&&x.kind==='night'&&!x.excluded))}
+ for(const d of ALL){order.push(...demList().filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'));order.push(...S.demands.filter(x=>x.d===d&&x.kind==='night'&&!x.excluded))}
  for(const dem of order)for(const[gs,ge]of gapsOf(dem)){let cur=gs;while(cur<ge){const b=best(dem,cur,ge);if(b){S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:b.emp.id,s:cur,e:b.x,role:b.role,manual:false});cur=b.x}else cur+=30}}
 }
 const union=L=>{L=L.slice().sort((a,b)=>a[0]-b[0]);const o=[];for(const[s,e]of L){if(o.length&&s<=o[o.length-1][1])o[o.length-1][1]=Math.max(o[o.length-1][1],e);else o.push([s,e])}return o};
 const subtract=(A,B)=>{const o=[];for(let[s,e]of A){for(const[bs,be]of B){if(be<=s||bs>=e)continue;if(bs>s)o.push([s,bs]);s=Math.max(s,be);if(s>=e)break}if(s<e)o.push([s,e])}return o};
 function lobbyGaps(d){
- const need=S.demands.filter(x=>x.d===d&&!x.excluded&&x.kind==='day').map(x=>{const f=eff(x);return[f.s,f.e]});
+ const need=demList().filter(x=>x.d===d&&!x.excluded&&x.kind==='day').map(x=>{const f=eff(x);return[f.s,f.e]});
  const have=S.assign.filter(a=>a.d===d&&a.role==='lobby'&&emp$(a.emp)?.armed).map(a=>[a.s,a.e]);
  return subtract(union(need),union(have));
 }
@@ -340,7 +338,7 @@ function checks(im){
  const errors=[],warns=[];let gapCount=0;
  for(const a of S.assign)if(im[a.id])errors.push(`${DAYS[a.d]} · ${esc(emp$(a.emp)?.name)} ${T(hhmm(a.s)+'–'+hhmm(a.e))}: ${im[a.id].map(esc).join(' · ')}`);
  for(const emp of S.emps)for(const d of (emp.mustDays||[]))if(!S.assign.some(a=>a.emp===emp.id&&a.d===d)){const w=S.avail[emp.id]?.days?.[d];errors.push(`${esc(emp.name)} חייבת להשתבץ ב${DAYS[d]}${w?'':' – אין זמינות ביום זה (אילוץ זמינות)'}`)}
- for(const dem of demList()){const g=gapsOf(dem);if(g.length){gapCount+=g.length;warns.push(`${DAYS[dem.d]} · ${KIND[dem.kind]} ${T(dem.s+'–'+dem.e)}: חסר ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}}
+ for(const dem of demList()){const g=gapsOf(dem);if(g.length){gapCount+=g.length;warns.push(`${DAYS[dem.d]} · ${dem.opening?'פתיחה':KIND[dem.kind]} ${T(dem.s+'–'+dem.e)}: חסר ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}}
  for(const d of ALL){const g=lobbyGaps(d);if(g.length)warns.push(`${DAYS[d]} · אין מאבטח חמוש בלובי ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}
  const pend=S.emps.filter(e=>!S.avail[e.id]?.submitted).map(e=>esc(e.name));
  if(pend.length)warns.unshift(`ממתינים לזמינות: ${pend.join(', ')}`);
@@ -396,14 +394,14 @@ function vMarina(){
 }
 function vDay(d,im){
  const order={day:0,lead:1,patrol:2,night:3};
- const ds=demList().filter(x=>x.d===d).sort((a,b)=>order[a.kind]-order[b.kind]||toMin(a.s)-toMin(b.s));
+ const ds=demList().filter(x=>x.d===d).sort((a,b)=>order[a.kind]-order[b.kind]||(b.opening?1:0)-(a.opening?1:0)||toMin(a.s)-toMin(b.s));
  return`<div class="card day"><h3><span>${DAYS[d]} <span class="muted">${dlabel(d)}</span></span>${d===5?`<span class="tag fri">לובי עד ${RULES.friEnd} · אחר כך אחמ״שית</span>`:''}</h3>
  ${ds.length?ds.map(dem=>vDem(dem,im)).join(''):'<div class="muted">אין דרישות</div>'}</div>`;
 }
 function vDem(dem,im){
  const f=eff(dem);
- let h=`<div class="dem"><div class="dh"><span class="k">${KIND[dem.kind]}</span>${dem.kind==='patrol'||dem.kind==='lead'?`<span class="p t">${dem.s}–${dem.e}</span>`:`<span class="y" title="הדרישה המקורית של רותי">${dem.s}–${dem.e}</span>`}
- ${f.why?`<span class="why">→ שיבוץ <span class="t">${hhmm(f.s)}–${hhmm(f.e)}</span> · ${f.why}</span>`:''}${dem.excluded?'<span class="tag">הוצאה מהשיבוץ</span>':''}</div>`;
+ let h=`<div class="dem"><div class="dh"><span class="k">${dem.opening?'פתיחה':KIND[dem.kind]}</span>${dem.kind==='patrol'||dem.kind==='lead'||dem.opening?`<span class="p t">${dem.s}–${dem.e}</span>`:`<span class="y" title="הדרישה המקורית של רותי">${dem.s}–${dem.e}</span>`}
+ ${dem.opening?`<span class="why">שומר אחד בפתיחה – כי מי שמסיים ב־${RULES.lateEnd} מתחיל ב־${RULES.lateStart}</span>`:''}${f.why?`<span class="why">→ שיבוץ <span class="t">${hhmm(f.s)}–${hhmm(f.e)}</span> · ${f.why}</span>`:''}${dem.excluded?'<span class="tag">הוצאה מהשיבוץ</span>':''}</div>`;
  if(dem.excluded)return h+'</div>';
  for(const a of segsOf(dem)){
   const iss=im[a.id]||[];
@@ -455,9 +453,6 @@ function vTeam(){
  return`<div class="card"><h2>קודי כניסה</h2><p class="muted">כל אחד נכנס לאתר עם קוד של 5 ספרות (או עם הקישור האישי שמתחת לשם). כל עובד ורואה רק את הזמינות והמשמרות שלו. רותי רואה רק את הדרישות. קישור מנהל נותן גישה מלאה – לא להעביר הלאה.</p>
  ${S.emps.map(e=>linkRow(e.name,e.token,e.pin,'emp',e.id,`<button class="b sm ${ARM==='rl'+e.id?'warn':''}" data-act="resetLink" data-id="${e.id}">${ARM==='rl'+e.id?'לאשר קישור חדש':'קישור חדש'}</button>`)).join('')}
  ${(S.staff||[]).map(s=>linkRow(`${s.name} · ${s.role==='manager'?'מנהל':'דרישות'}`,s.token,s.pin,'staff',s.token)).join('')}</div>
- <div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
- <div class="emp">${RULE_FIELDS.map(([k,l,t])=>`<label class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${l}</span>${t==='num'?`<input type="number" min="1" max="${k==='maxDays'?7:k==='satStreak'?10:k==='weekCap'?80:24}" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`:`<input type="time" step="900" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`}</label>`).join('')}</div>
- <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
  <div class="card"><div class="row"><button class="b" data-act="addEmp">+ עובד חדש</button></div></div>
  <div class="days">${S.emps.map(e=>`<div class="card emp">
  <div class="row"><input type="text" data-act="emp" data-id="${e.id}" data-k="name" value="${esc(e.name)}" aria-label="שם"><button class="b sm ${ARM==='del'+e.id?'warn':''}" data-act="delEmp" data-id="${e.id}">${ARM==='del'+e.id?'ללחוץ שוב למחיקה':'מחק'}</button></div>
@@ -473,13 +468,17 @@ function vTeam(){
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="weeklyAvail"${e.weeklyAvail?' checked':''}> חייב למסור זמינות מחדש בכל שבוע</label>
  <input type="text" data-act="emp" data-id="${e.id}" data-k="note" value="${esc(e.note||'')}" placeholder="הערה" aria-label="הערה"></div>`).join('')}</div>`;
 }
+function vSettings(){return`<div style="max-width:720px;margin-inline:auto"><div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
+ <div class="emp">${RULE_FIELDS.map(([k,l,t])=>`<label class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${l}</span>${t==='num'?`<input type="number" min="1" max="${k==='maxDays'?7:k==='satStreak'?10:k==='weekCap'?80:24}" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`:`<input type="time" step="900" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`}</label>`).join('')}</div>
+ <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
+ <div class="card"><p class="muted">הגדרות של כל עובד (תפקידים, ימים, שעות סיום קבועות) נמצאות בלשונית "צוות וקודים".</p></div></div>`}
 function vPrintBar(){return`<div class="card status"><div><b>דף שבועי · A4 לרוחב</b><div class="muted">להדפסה או לשמירה כ־PDF.</div></div><button class="b pri" data-act="print">הדפסה / PDF</button></div>`}
 function vSheet(){
  const bys=(a,b)=>toMin(a.s)-toMin(b.s);
  const req=d=>S.demands.filter(x=>x.d===d&&x.kind!=='patrol').sort(bys).map(x=>`<div class="yr ${x.excluded?'ex':''}">${x.s}–${x.e}</div>`).join('');
  const segHtml=x=>segsOf(x).map(a=>`<div><b>${esc(emp$(a.emp)?.name||'?')}</b> <span dir="ltr">${hhmm(a.s)}–${hhmm(a.e)}</span> <span class="rl">${ROLES[a.role]}</span></div>`).join('')+gapsOf(x).map(g=>`<div class="pq">? <span dir="ltr">${hhmm(g[0])}–${hhmm(g[1])}</span></div>`).join('');
  const slots=kind=>d=>{
-  const ds=S.demands.filter(x=>x.d===d&&x.kind===kind&&!x.excluded).sort((a,b)=>eff(a).s-eff(b).s);
+  const ds=demList().filter(x=>x.d===d&&x.kind===kind&&!x.excluded&&x.kind!=='lead').sort((a,b)=>eff(a).s-eff(b).s);
   let h=ds.map(x=>`<div class="slot">${segHtml(x)}</div>`).join('');
   if(kind==='day'&&d===5&&ds.length)h+=`<div class="fri">סיום משמרות יום עד ${RULES.friEnd}</div>`+demList().filter(x=>x.kind==='lead').map(x=>`<div class="slot"><div class="rl">אחמ״שית מ־${RULES.friEnd}</div>${segHtml(x)}</div>`).join('');
   return h;
@@ -494,7 +493,7 @@ function vSheet(){
 }
 function vLogin(){return`<div class="card center"><h2>סידור עבודה – צוות האבטחה</h2><p>הקלידו את הקוד האישי שלכם (5 ספרות)</p>${ERR?`<p class="err">${esc(ERR)}</p>`:''}<form id="loginForm" class="row" style="justify-content:center"><input type="text" id="codeIn" inputmode="numeric" autocomplete="one-time-code" maxlength="40" placeholder="•••••" style="direction:ltr;font-size:28px;letter-spacing:8px;width:7.5em;text-align:center"><button type="button" class="b pri" data-act="login">כניסה</button></form><p class="muted">אין לכם קוד? בקשו ממרינה.</p></div>`}
 
-const TABS={worker:[['mine','הזמינות והמשמרות שלי']],requester:[['req','דרישות כוח אדם']],manager:[['req','דרישות רותי'],['marina','מסך מרינה'],['form','זמינות עובדים'],['team','צוות וקישורים'],['print','דף שבועי']]};
+const TABS={worker:[['mine','הזמינות והמשמרות שלי']],requester:[['req','דרישות כוח אדם']],manager:[['req','דרישות רותי'],['marina','מסך מרינה'],['form','זמינות עובדים'],['team','צוות וקודים'],['settings','הגדרות'],['print','דף שבועי']]};
 function render(){
  document.body.className='tab-'+(TAB||'none');
  const tabs=TABS[ROLE]||[];
@@ -505,7 +504,7 @@ function render(){
  if(!TOKEN||(!ROLE&&!LOADING)){view.innerHTML=vLogin();document.getElementById('sheet').innerHTML='';return}
  if(LOADING){view.innerHTML='<div class="card center">טוען…</div>';return}
  if(ERR){view.innerHTML=`<div class="card center"><p class="err">${esc(ERR)}</p><button class="b" data-act="reload">ניסיון נוסף</button></div>`;return}
- const V={mine:vMine,marina:vMarina,form:vForm,req:vReq,team:vTeam,print:vPrintBar}[TAB];
+ const V={mine:vMine,marina:vMarina,form:vForm,req:vReq,team:vTeam,settings:vSettings,print:vPrintBar}[TAB];
  view.innerHTML=V?V():'';
  document.getElementById('sheet').innerHTML=ROLE==='manager'?vSheet():'';
 }
