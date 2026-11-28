@@ -437,7 +437,7 @@ function vReq(){
  return`<div class="card status"><div><h2 style="margin:0">דרישות כוח אדם · ${T(weekLabel())}</h2><p class="muted" style="margin:4px 0 0">${S.demandsSentAt?`עודכן ${fmtTs(S.demandsSentAt)}`:'טרם נשלחו דרישות'} · השינויים נשמרים ונשלחים למרינה אוטומטית. סיור משובץ בנפרד.</p></div>
  ${!S.demands.length&&pw&&(pw.demands||[]).length?'<button class="b pri" data-act="copyPrev">העתקה מהשבוע הקודם</button>':''}</div>
  <div class="days">${ALL.map(d=>`<div class="card"><h3>${DAYS[d]} <span class="muted">${dlabel(d)}</span></h3>
- ${S.demands.filter(x=>x.d===d).map(x=>{const f=eff(x);return`<div class="dem"><div class="row"><span class="k" style="min-width:5em">${KIND[x.kind]}</span>
+ ${S.demands.filter(x=>x.d===d&&(mgr||x.kind!=='patrol')).map(x=>{const f=eff(x);return`<div class="dem"><div class="row"><span class="k" style="min-width:5em">${KIND[x.kind]}</span>
  <input type="time" step="900" data-act="demS" data-id="${x.id}" value="${x.s}" aria-label="התחלה">–<input type="time" step="900" data-act="demE" data-id="${x.id}" value="${x.e}" aria-label="סיום">
  <button class="ic" data-act="demDel" data-id="${x.id}" aria-label="מחק דרישה">✕</button></div>
  ${mgr?`<div class="row" style="margin-top:6px"><span class="muted">בפועל</span><input type="time" step="900" data-act="ovS" data-id="${x.id}" value="${x.ov?.s||''}" aria-label="התחלה בפועל">–<input type="time" step="900" data-act="ovE" data-id="${x.id}" value="${x.ov?.e||''}" aria-label="סיום בפועל">
