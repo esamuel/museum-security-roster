@@ -83,6 +83,8 @@ table{border-collapse:collapse;width:100%}
 .tbl td.n{text-align:end;white-space:nowrap;font-variant-numeric:tabular-nums}
 .over{color:var(--r);font-weight:700}
 .frow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.fx{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--muted);padding-inline-start:28px}.fx label{display:inline-flex;gap:4px;align-items:center;cursor:pointer}
+.nbox{margin-top:10px;padding:10px 12px;border:1px solid var(--blue,#2563eb);border-radius:10px;background:color-mix(in srgb,var(--blue,#2563eb) 7%,transparent)}.nrow{display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer}
 .frow b{min-width:4.5em}
 .frow input[type=checkbox]{width:24px;height:24px}
 textarea{width:100%;min-height:80px}
@@ -172,7 +174,7 @@ const T=x=>`<span class="t">${x}</span>`;
 const fmtTs=t=>{if(!t)return'';const d=new Date(t);return`${pad(d.getDate())}.${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
 
 /* ---------- session ---------- */
-let SCAN=null,TOKEN=null,ROLE=null,ME=null,TAB=null,FORM_EMP=null,SPLIT=null,EXT=null,ARM=null,LOADING=true,ERR=null;
+let NOTES=null,SCAN=null,TOKEN=null,ROLE=null,ME=null,TAB=null,FORM_EMP=null,SPLIT=null,EXT=null,ARM=null,LOADING=true,ERR=null;
 let WEEK=(()=>{const d=new Date();d.setHours(12);d.setDate(d.getDate()+(7-d.getDay()));return iso(d)})();
 let S={emps:[],avail:{},demands:[],assign:[],ctx:[],prev:[],staff:[],status:'draft',approvedAt:null,settings:{},rev:null,demandsSentAt:null};
 let W=null; // worker data
@@ -282,7 +284,7 @@ function empIssues(emp,list){
   if(me!=null&&a.e>me)add(a,`מגבלה קבועה: מסיים עד ${hhmm(me)}`);
   if(emp.external){}
   else if(!av||!av.submitted)add(a,'לא מסר זמינות לשבוע');
-  else{const w=av.days[a.d];if(!w)add(a,`לא זמין ב${DAYS[a.d]}`);else{const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;if(a.s<f||a.e>t)add(a,`מחוץ לזמינות (${w.f}–${w.t})`)}}
+  else{const w=av.days[a.d];if(!w)add(a,`לא זמין ב${DAYS[a.d]}`);else{const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;if(a.s<f||a.e>t)add(a,`מחוץ לזמינות (${w.f}–${w.t})`);if((w.no||[]).includes(a.role))add(a,`ביקש ב${DAYS[a.d]}: ${NO_LAB[a.role]||'לא בתפקיד הזה'}`)}}
   if(a.e<=a.s)add(a,'שעות לא תקינות');
  }
  for(const a of list)(byDay[a.d]=byDay[a.d]||[]).push(a);
@@ -381,7 +383,7 @@ function best(dem,cur,ge){
   if((emp.roles||[])[0]===r.role)sc+=200;
   if(r.role==='usher')sc-=400;
   sc-=mine.reduce((t,a)=>t+a.e-a.s,0)/20;
-  const w=S.avail[emp.id]?.days?.[dem.d];if(w){const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;sc-=(t-f)/60}
+  const w=S.avail[emp.id]?.days?.[dem.d];if(w){const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;sc-=(t-f)/60;if(w.last)sc-=5000}
   if(!b||sc>b.sc)b={emp,x:r.x,role:r.role,sc};
  }
  return b;
@@ -403,6 +405,7 @@ function lobbyGaps(d){
 }
 function checks(im){
  const errors=[],warns=[];let gapCount=0;
+ for(const a of S.assign){const w=S.avail[a.emp]?.days?.[a.d];if(w&&w.last)warns.push(`${esc(emp$(a.emp)?.name||'')} שובץ ב${DAYS[a.d]} – ביקש רק אם אין ברירה`)}
  for(const a of S.assign)if(im[a.id])errors.push(`${DAYS[a.d]} · ${esc(emp$(a.emp)?.name)} ${T(hhmm(a.s)+'–'+hhmm(a.e))}: ${im[a.id].map(esc).join(' · ')}`);
  for(const emp of S.emps)for(const d of (emp.mustDays||[]))if(!S.assign.some(a=>a.emp===emp.id&&a.d===d)){const w=S.avail[emp.id]?.days?.[d];errors.push(`${esc(emp.name)} חייבת להשתבץ ב${DAYS[d]}${w?'':' – אין זמינות ביום זה (אילוץ זמינות)'}`)}
  for(const dem of demList()){const g=gapsOf(dem);if(g.length){gapCount+=g.length;warns.push(`${DAYS[dem.d]} · ${dem.opening?'פתיחה':KIND[dem.kind]} ${T(dem.s+'–'+dem.e)}: חסר ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}}
@@ -421,23 +424,91 @@ const empDays=id=>new Set(S.assign.filter(a=>a.emp===id).map(a=>a.d)).size;
 function deadlineText(){const dl=new Date(addDays(WEEK,-3)+'T'+RULES.publishHour+':00'),ms=dl-new Date();if(ms<0)return`מועד הפרסום (חמישי ${pad(dl.getDate())}.${pad(dl.getMonth()+1)} ${RULES.publishHour}) עבר`;const h=Math.floor(ms/36e5);return`פרסום עד חמישי ${pad(dl.getDate())}.${pad(dl.getMonth()+1)} ${RULES.publishHour} · נותרו ${Math.floor(h/24)} ימים ו־${h%24} ש׳`}
 const ename=e=>e?e.name+(e.external?' (חיצוני)':''):'?';
 function empOptions(sel){return S.emps.map(e=>`<option value="${esc(e.id)}"${e.id===sel?' selected':''}>${esc(ename(e))}</option>`).join('')}
-function availRows(days,night){
+const NO_ROLES=['patrol','lobby','night'],NO_LAB={patrol:'בלי סיור',lobby:'בלי לובי',night:'בלי לילה'};
+function availRows(days,night,roles){
+ const rs=NO_ROLES.filter(r=>(roles||[]).includes(r));
  return ALL.map(d=>{const w=days[d];return`<div class="frow"><input type="checkbox" data-f="on" data-d="${d}" id="fd${d}"${w?' checked':''}><label for="fd${d}"><b>${DAYS[d]}</b> <span class="muted">${dlabel(d)}</span></label>
- <input type="time" step="900" data-f="f" data-d="${d}" value="${w?.f||(night?'20:00':'08:00')}" aria-label="משעה"><span>–</span><input type="time" step="900" data-f="t" data-d="${d}" value="${w?.t||(night?'08:00':RULES.lateEnd||'21:00')}" aria-label="עד שעה"></div>`}).join('');
+ <input type="time" step="900" data-f="f" data-d="${d}" value="${w?.f||(night?'20:00':'08:00')}" aria-label="משעה"><span>–</span><input type="time" step="900" data-f="t" data-d="${d}" value="${w?.t||(night?'08:00':RULES.lateEnd||'21:00')}" aria-label="עד שעה">
+ <div class="fx">${rs.length>1?rs.map(r=>`<label><input type="checkbox" data-f="no" data-d="${d}" data-r="${r}"${(w?.no||[]).includes(r)?' checked':''}> ${NO_LAB[r]}</label>`).join(''):''}<label><input type="checkbox" data-f="last" data-d="${d}"${w?.last?' checked':''}> רק אם אין ברירה</label></div></div>`}).join('');
 }
-function readAvailForm(){const days={};ALL.forEach(d=>{if(document.querySelector(`[data-f=on][data-d="${d}"]`).checked){const f=document.querySelector(`[data-f=f][data-d="${d}"]`).value,t=document.querySelector(`[data-f=t][data-d="${d}"]`).value;if(f&&t)days[d]={f,t}}});return days}
+function readAvailForm(){const days={};ALL.forEach(d=>{if(document.querySelector(`[data-f=on][data-d="${d}"]`).checked){const f=document.querySelector(`[data-f=f][data-d="${d}"]`).value,t=document.querySelector(`[data-f=t][data-d="${d}"]`).value;if(f&&t){const x={f,t},no=[...document.querySelectorAll(`[data-f=no][data-d="${d}"]:checked`)].map(i=>i.dataset.r);if(no.length)x.no=no;if(document.querySelector(`[data-f=last][data-d="${d}"]`)?.checked)x.last=true;days[d]=x}}});return days}
+
+
+/* ---------- reading free-text notes into constraints ---------- */
+const CH_ORDER={hours:0,off:1,no_role:2,last:3};
+function applyChanges(days,list){
+ const out=JSON.parse(JSON.stringify(days||{}));
+ for(const c of list.slice().sort((a,b)=>CH_ORDER[a.type]-CH_ORDER[b.type])){
+  const k=String(c.d);
+  if(c.type==='hours')out[k]=Object.assign({},out[k]||{},{f:c.f,t:c.t});
+  else if(c.type==='off')delete out[k];
+  else if(c.type==='no_role'&&out[k]){const no=new Set(out[k].no||[]);no.add(c.role);out[k].no=[...no]}
+  else if(c.type==='last'&&out[k])out[k].last=true;
+ }
+ return out;
+}
+async function notesCall(items){
+ const r=await fetch(`${CFG.url}/functions/v1/roster-notes`,{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify({token:TOKEN,week:WEEK,items})});
+ const t=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(t.error==='missing_api_key'?'מפתח ה־API לא הוגדר בשרת':t.error==='not_authorized'?'אין הרשאה':t.detail||t.error||'שגיאה בקריאת ההערות');
+ return{changes:(t.changes||[]).map((c,i)=>Object.assign(c,{i,on:true})),info:t.info||[]};
+}
+async function notesRead(){
+ NOTES={busy:true};render();
+ try{
+  const items=S.emps.filter(e=>S.avail[e.id]?.note).map(e=>({id:e.id,name:e.name,roles:e.roles||[],days:S.avail[e.id].days,note:S.avail[e.id].note}));
+  NOTES=Object.assign({busy:false},await notesCall(items));
+  if(!NOTES.changes.length&&!NOTES.info.length)toast('לא נמצאו בהערות אילוצים חדשים');
+ }catch(e){NOTES=null;toast('הקריאה נכשלה: '+e.message)}
+ render();
+}
+function notesList(N,showName){
+ return N.changes.map(c=>`<label class="nrow"><input type="checkbox" data-act="noteTog" data-i="${c.i}"${c.on?' checked':''}> ${showName?`<b>${esc(emp$(c.emp)?.name||c.emp)}</b> · `:''}${esc(c.text)}</label>`).join('')
+  +(N.info.length?`<div class="muted" style="margin-top:6px">לא הופך לחוק (לידיעה): ${N.info.map(x=>(showName?esc(emp$(x.emp)?.name||'')+' – ':'')+esc(x.text)).join(' · ')}</div>`:'');
+}
+function vNotes(){
+ if(!NOTES)return'';
+ if(NOTES.busy)return`<div class="nbox"><b>🤖 קורא את ההערות…</b> <span class="muted">כ־10–20 שניות</span></div>`;
+ return`<div class="nbox"><b>מה הבנתי מההערות – לסמן מה להחיל:</b>${notesList(NOTES,true)||'<p class="muted">אין שינויים.</p>'}
+ <div class="row" style="margin-top:8px">${NOTES.changes.length?`<button class="b pri" data-act="notesApply">החלת השינויים המסומנים</button>`:''}<button class="b" data-act="notesCancel">סגירה</button></div></div>`;
+}
+async function notesApply(){
+ const by={};for(const c of NOTES.changes.filter(c=>c.on))(by[c.emp]=by[c.emp]||[]).push(c);
+ for(const[id,list]of Object.entries(by)){const av=S.avail[id];if(!av)continue;await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:id,p_days:applyChanges(av.days,list),p_note:av.note||''})}
+ const n=Object.values(by).flat().length;NOTES=null;toast(`הוחלו ${n} שינויים – אפשר להריץ שוב "הצעה אוטומטית"`);await flushThen(loadWeek);
+}
+let WNOTES=null;
+async function workerSubmit(){
+ const days=readAvailForm(),note=document.getElementById('fNote').value;
+ if(note.trim()&&!(WNOTES&&WNOTES.changes)){
+  WNOTES={busy:true,days,note};render();
+  try{const r=await notesCall([{id:W.employee.id,name:W.employee.name,roles:W.employee.roles||[],days,note}]);
+   if(r.changes.length||r.info.length){WNOTES=Object.assign({busy:false,days,note},r);render();return}
+  }catch(e){}
+ }
+ const rev=WNOTES&&WNOTES.changes,fin=rev?applyChanges(WNOTES.days,WNOTES.changes.filter(c=>c.on)):days,fn=rev?WNOTES.note:note;
+ WNOTES=null;
+ await rpc('roster_worker_submit',{p_token:TOKEN,p_week:WEEK,p_days:fin,p_note:fn});toast('הזמינות נשלחה למרינה ✓');await loadWeek();
+}
+function vWNotes(){
+ if(!WNOTES||(!WNOTES.busy&&!WNOTES.changes))return'<button class="b pri" data-act="workerSubmit">שליחת זמינות</button>';
+ if(WNOTES.busy)return`<div class="nbox"><b>🤖 המערכת קוראת את ההערה שלך…</b></div>`;
+ return`<div class="nbox"><b>כך המערכת הבינה את ההערה שלך – לסמן מה נכון:</b>${notesList(WNOTES,false)}
+ <div class="row" style="margin-top:8px"><button class="b pri" data-act="workerSubmit">אישור ושליחה</button><button class="b" data-act="wnotesBack">חזרה לעריכה</button></div></div>`;
+}
 
 /* ---------- worker view: only their own data ---------- */
 function vMine(){
  if(!W)return'';
  const av=W.availability,pv=W.previous,night=(W.employee.roles||[]).includes('night');
- const days=av?av.days:(pv?pv.days:{});
+ const days=WNOTES?WNOTES.days:av?av.days:(pv?pv.days:{});
  let h=`<div class="card" style="max-width:620px;margin-inline:auto"><h2>שלום ${esc(W.employee.name)}</h2>
  <p class="muted">מסירת זמינות לשבוע ${T(weekLabel())}. סמנו את הימים שבהם אתם זמינים ואת השעות. משמרת לילה נרשמת ביום שבו היא מתחילה (למשל 20:00–08:00).</p>
  ${av?`<p style="color:var(--gb);font-weight:700">✓ הזמינות נמסרה ${fmtTs(av.submitted_at)}${av.submitted_by==='manager'?' (עודכנה ע״י מרינה)':''}. אפשר לעדכן עד פרסום הסידור.</p>`:pv?`<p class="wrn"><b>מולא לפי השבוע הקודם – יש לבדוק וללחוץ "שליחה".</b></p>`:'<p class="wrn"><b>עדיין לא נמסרה זמינות לשבוע זה.</b></p>'}
- ${availRows(days,night)}
- <p><label>בקשה או הערה למרינה<textarea id="fNote">${esc(av?.note||'')}</textarea></label></p>
- <button class="b pri" data-act="workerSubmit">שליחת זמינות</button></div>`;
+ ${availRows(days,night,W.employee.roles)}
+ <p><label>בקשה או הערה למרינה<textarea id="fNote">${esc(WNOTES?WNOTES.note:av?.note||'')}</textarea></label></p>
+ <p class="muted" style="margin-top:-4px">אפשר לכתוב בחופשיות (למשל "שישי לא יכול כסייר", "רביעי רק עד 14:00"). לפני השליחה המערכת תראה לך מה היא הבינה.</p>
+ ${vWNotes()}</div>`;
  h+=`<div class="card" style="max-width:620px;margin-inline:auto"><h2>המשמרות שלי</h2>`;
  if(!W.approved)h+='<p class="muted">הסידור לשבוע זה עדיין לא פורסם. הוא יופיע כאן אחרי שמרינה תאשר אותו.</p>';
  else{const L=(W.my_shifts||[]).slice().sort((a,b)=>a.d*1440+a.s-(b.d*1440+b.s));const tot=L.reduce((t,a)=>t+a.e-a.s,0);
@@ -472,7 +543,8 @@ function vMarina(){
  h+=`<div class="card alerts"><h3>בדיקות</h3>${C.errors.length?`<div class="err"><b>${C.errors.length} בעיות שחוסמות אישור</b><ul>${C.errors.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:'<div style="color:var(--gb);font-weight:700">אין הפרות חוקים ✓</div>'}
  ${C.warns.length?`<div class="wrn" style="margin-top:8px"><b>שימו לב</b><ul>${C.warns.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:''}</div>`;
  h+=`<div class="card"><h3>מסירת זמינות</h3><div class="chips">${S.emps.filter(e=>!e.external).map(e=>{const a=S.avail[e.id];return`<span class="chip ${a?'ok':'wait'}">${a?'✓':'⏳'} ${esc(e.name)}${a?` <span class="muted">${fmtTs(a.at)}</span>`:''}</span>`}).join('')}</div>
- ${S.emps.filter(e=>S.avail[e.id]?.note).map(e=>`<div class="muted" style="margin-top:6px">💬 ${esc(e.name)}: ${esc(S.avail[e.id].note)}</div>`).join('')}</div>`;
+ ${S.emps.filter(e=>S.avail[e.id]?.note).map(e=>`<div class="muted" style="margin-top:6px">💬 ${esc(e.name)}: ${esc(S.avail[e.id].note)}</div>`).join('')}
+ ${S.emps.some(e=>S.avail[e.id]?.note)?`<div class="row" style="margin-top:8px"><button class="b pri" data-act="notesRead"${NOTES&&NOTES.busy?' disabled':''}>🤖 קריאת ההערות והפיכתן לאילוצים</button></div>`:''}${vNotes()}</div>`;
  h+=`<div class="days">${ALL.map(d=>vDay(d,im)).join('')}</div>`;
  h+=`<div class="card"><h3>סיכום שעות שבועי</h3>${hoursTable()}<div class="muted" style="margin-top:6px">משך בפועל בשעות ודקות, בלי עיגול. לילה שחוצה חצות נספר בשבוע שבו התחיל. מנוחה ורצף שבתות נבדקים גם מול השבוע הקודם.</div></div>`;
  return h;
@@ -499,7 +571,7 @@ function vDem(dem,im){
   ${iss.map(m=>`<div class="iss">⚠ ${esc(m)}</div>`).join('')}</div>`;
  }
  for(const[gs,ge]of gapsOf(dem)){
-  const opts=S.emps.map(e=>{const r=coverFor(e,dem,gs,ge,true);const lab=r.x==null?`✗ ${e.name} – ${r.why}`:r.x>=ge?`✓ ${e.name}`:`◐ ${e.name} – עד ${hhmm(r.x)}`;return`<option value="${esc(e.id)}">${esc(lab)}</option>`}).join('');
+  const opts=S.emps.map(e=>{const r=coverFor(e,dem,gs,ge,true);const lst=r.x!=null&&S.avail[e.id]?.days?.[dem.d]?.last?' (רק אם אין ברירה)':'';const lab=r.x==null?`✗ ${e.name} – ${r.why}`:r.x>=ge?`✓ ${e.name}${lst}`:`◐ ${e.name} – עד ${hhmm(r.x)}${lst}`;return`<option value="${esc(e.id)}">${esc(lab)}</option>`}).join('');
   h+=`<div class="gap"><span class="q">?</span><span class="t">${hhmm(gs)}–${hhmm(ge)}</span><span class="muted">משמרת פתוחה</span>
   <select data-act="gapPick" data-dem="${dem.id}" data-s="${gs}" data-e="${ge}" aria-label="שבץ עובד"><option value="">שבץ עובד…</option>${opts}</select>
   <button class="b sm" data-act="extOpen" data-dem="${dem.id}" data-s="${gs}" data-e="${ge}">+ חיצוני</button>
@@ -513,7 +585,7 @@ function vForm(){
  return`<div class="card" style="max-width:620px;margin-inline:auto"><h2>זמינות עובדים · ${T(weekLabel())}</h2>
  <label>עובד <select data-act="formEmp">${empOptions(emp.id)}</select></label>
  <p class="muted">${av?`נמסר ${fmtTs(av.at)} ${av.by==='manager'?'(הוזן ע״י מנהלת)':'ע״י העובד'}`:'העובד עדיין לא מסר זמינות. אפשר להזין במקומו.'}</p>
- ${availRows(av?av.days:{},night)}
+ ${availRows(av?av.days:{},night,emp.roles)}
  <p><label>הערה<textarea id="fNote">${esc(av?.note||'')}</textarea></label></p>
  <div class="row"><button class="b pri" data-act="mgrAvail">שמירת זמינות</button>${av?`<button class="b ${ARM==='clrAv'?'warn':''}" data-act="mgrAvailClear">${ARM==='clrAv'?'ללחוץ שוב למחיקה':'מחיקת הזמינות'}</button>`:''}</div></div>`;
 }
@@ -713,7 +785,11 @@ document.addEventListener('click',async ev=>{
   case'cancelSplit':SPLIT=null;render();break;
   case'doSplit':{const a=a$(id),v=document.getElementById('splitAt').value;let t=toMin(v);if(t==null)break;if(t<=a.s)t+=1440;
    if(t<=a.s||t>=a.e){toast('שעת הפיצול צריכה להיות בתוך המשמרת');break}a.e=t;a.manual=true;SPLIT=null;touch();toast('המשך המשמרת מופיע כמשבצת פתוחה – בחרו מחליף');break}
-  case'workerSubmit':{b.disabled=true;await rpc('roster_worker_submit',{p_token:TOKEN,p_week:WEEK,p_days:readAvailForm(),p_note:document.getElementById('fNote').value});toast('הזמינות נשלחה למרינה ✓');await loadWeek();break}
+  case'workerSubmit':{b.disabled=true;await workerSubmit();break}
+  case'wnotesBack':WNOTES={days:WNOTES.days,note:WNOTES.note};render();break;
+  case'notesRead':notesRead();break;
+  case'notesApply':{b.disabled=true;await notesApply();break}
+  case'notesCancel':NOTES=null;render();break;
   case'mgrAvail':{await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:FORM_EMP,p_days:readAvailForm(),p_note:document.getElementById('fNote').value});toast('הזמינות נשמרה');await flushThen(loadWeek);break}
   case'mgrAvailClear':if(arm('clrAv')){await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:FORM_EMP,p_days:null,p_note:null});await flushThen(loadWeek)}break;
   case'copyPrev':{const pw=S.prev.find(p=>p.week===addDays(WEEK,-7));S.demands=(pw.demands||[]).map(x=>Object.assign({},x,{id:uid(),ov:null,excluded:false}));touch();break}
@@ -736,6 +812,7 @@ document.addEventListener('submit',ev=>{if(ev.target.id==='loginForm'){ev.preven
 document.addEventListener('change',async ev=>{
  const el=ev.target,act=el.dataset.act;if(!act)return;const id=el.dataset.id;
  switch(act){
+  case'noteTog':{const N=NOTES||WNOTES,c=N&&N.changes&&N.changes.find(x=>x.i===+el.dataset.i);if(c)c.on=el.checked;break}
   case'segEmp':{const a=a$(id),emp=emp$(el.value),dem=dem$(a.dem);a.emp=el.value;if(!(emp.roles||[]).includes(a.role))a.role=roleFor(emp,dem.kind)||(emp.roles||[])[0]||a.role;a.manual=true;touch();break}
   case'segRole':a$(id).role=el.value;a$(id).manual=true;touch();break;
   case'segS':{const a=a$(id),s=toMin(el.value);if(s==null)break;a.s=s;let ee=toMin(hhmm(a.e));if(ee<=s)ee+=1440;a.e=ee;a.manual=true;touch();break}
