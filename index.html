@@ -84,7 +84,7 @@ table{border-collapse:collapse;width:100%}
 .over{color:var(--r);font-weight:700}
 .frow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .fx{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--muted);padding-inline-start:28px}.fx label{display:inline-flex;gap:4px;align-items:center;cursor:pointer}
-.nbox{margin-top:10px;padding:10px 12px;border:1px solid var(--blue,#2563eb);border-radius:10px;background:color-mix(in srgb,var(--blue,#2563eb) 7%,transparent)}.nrow{display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer}
+.nbox{margin-top:10px;padding:10px 12px;border:1px solid var(--blue,#2563eb);border-radius:10px;background:color-mix(in srgb,var(--blue,#2563eb) 7%,transparent)}.ntag{font-size:12px;padding:1px 6px;border-radius:6px;background:var(--abg);color:var(--a);font-weight:700}.nrow{display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer}
 .frow b{min-width:4.5em}
 .frow input[type=checkbox]{width:24px;height:24px}
 textarea{width:100%;min-height:80px}
@@ -430,7 +430,7 @@ function empOptions(sel){return S.emps.map(e=>`<option value="${esc(e.id)}"${e.i
 const NO_ROLES=['patrol','lobby','night'],NO_LAB={patrol:'בלי סיור',lobby:'בלי לובי',night:'בלי לילה'};
 function availRows(days,night,roles){
  const rs=NO_ROLES.filter(r=>(roles||[]).includes(r));
- return ALL.map(d=>{const w=days[d];return`<div class="frow"><input type="checkbox" data-f="on" data-d="${d}" id="fd${d}"${w?' checked':''}><label for="fd${d}"><b>${DAYS[d]}</b> <span class="muted">${dlabel(d)}</span></label>
+ return ALL.map(d=>{const w=days[d];return`<div class="frow"><input type="checkbox" data-f="on" data-d="${d}" id="fd${d}"${w?' checked':''}><label for="fd${d}"><b>${DAYS[d]}</b> <span class="muted">${dlabel(d)}</span>${w?.n?' <span class="ntag" title="נקבע לפי ההערה – יחזור למקור אם ההערה תימחק">מההערה</span>':''}</label>
  <input type="time" step="900" data-f="f" data-d="${d}" value="${w?.f||(night?'20:00':'08:00')}" aria-label="משעה"><span>–</span><input type="time" step="900" data-f="t" data-d="${d}" value="${w?.t||(night?'08:00':RULES.lateEnd||'21:00')}" aria-label="עד שעה">
  <div class="fx">${rs.length>1?rs.map(r=>`<label><input type="checkbox" data-f="no" data-d="${d}" data-r="${r}"${(w?.no||[]).includes(r)?' checked':''}> ${NO_LAB[r]}</label>`).join(''):''}<label><input type="checkbox" data-f="last" data-d="${d}"${w?.last?' checked':''}> רק אם אין ברירה</label></div></div>`}).join('');
 }
@@ -443,11 +443,20 @@ function applyChanges(days,list){
  const out=JSON.parse(JSON.stringify(days||{}));
  for(const c of list.slice().sort((a,b)=>CH_ORDER[a.type]-CH_ORDER[b.type])){
   const k=String(c.d);
+  if(!(out[k]&&out[k].n)&&(c.type==='hours'||out[k])){const o=out[k]?JSON.parse(JSON.stringify(out[k])):null;out[k]=Object.assign({},out[k]||{},{n:1,o})}
   if(c.type==='hours')out[k]=Object.assign({},out[k]||{},{f:c.f,t:c.t});
   else if(c.type==='off')delete out[k];
   else if(c.type==='no_role'&&out[k]){const no=new Set(out[k].no||[]);no.add(c.role);out[k].no=[...no]}
   else if(c.type==='last'&&out[k])out[k].last=true;
  }
+ return out;
+}
+const dayKey=w=>w?JSON.stringify([w.f,w.t,(w.no||[]).slice().sort(),!!w.last]):'';
+function carryNoteMarks(form,prev,noteChanged){
+ const out={};
+ for(const d of ALL){const k=String(d),fv=form[k]||form[d],pv=prev&&prev[k];
+  if(pv&&pv.n&&dayKey(fv)===dayKey(pv)){if(!noteChanged)out[k]=pv;else if(pv.o)out[k]=pv.o}
+  else if(fv)out[k]=fv;}
  return out;
 }
 async function notesCall(items){
@@ -482,8 +491,8 @@ async function notesApply(){
 }
 let WNOTES=null;
 async function workerSubmit(){
- const days=readAvailForm(),note=document.getElementById('fNote').value;
- if(note.trim()&&!(WNOTES&&WNOTES.changes)){
+ const note=document.getElementById('fNote').value,pa=W.availability,changed=note!==(pa?.note||''),days=WNOTES&&WNOTES.changes?WNOTES.days:carryNoteMarks(readAvailForm(),pa?.days,changed);
+ if(note.trim()&&changed&&!(WNOTES&&WNOTES.changes)){
   WNOTES={busy:true,days,note};render();
   try{const r=await notesCall([{id:W.employee.id,name:W.employee.name,roles:W.employee.roles||[],days,note}]);
    if(r.changes.length||r.info.length){WNOTES=Object.assign({busy:false,days,note},r);render();return}
@@ -794,7 +803,7 @@ document.addEventListener('click',async ev=>{
   case'notesRead':notesRead();break;
   case'notesApply':{b.disabled=true;await notesApply();break}
   case'notesCancel':NOTES=null;render();break;
-  case'mgrAvail':{await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:FORM_EMP,p_days:readAvailForm(),p_note:document.getElementById('fNote').value});toast('הזמינות נשמרה');await flushThen(loadWeek);break}
+  case'mgrAvail':{const pa=S.avail[FORM_EMP],nt=document.getElementById('fNote').value;await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:FORM_EMP,p_days:carryNoteMarks(readAvailForm(),pa?.days,nt!==(pa?.note||'')),p_note:nt});toast('הזמינות נשמרה');await flushThen(loadWeek);break}
   case'mgrAvailClear':if(arm('clrAv')){await rpc('roster_manager_set_availability',{p_token:TOKEN,p_week:WEEK,p_employee:FORM_EMP,p_days:null,p_note:null});await flushThen(loadWeek)}break;
   case'copyPrev':{const pw=S.prev.find(p=>p.week===addDays(WEEK,-7));S.demands=(pw.demands||[]).map(x=>Object.assign({},x,{id:uid(),ov:null,excluded:false}));touch();break}
   case'demDel':S.demands=S.demands.filter(x=>x.id!==id);S.assign=S.assign.filter(a=>a.dem!==id);touch();break;
