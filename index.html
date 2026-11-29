@@ -395,7 +395,8 @@ function autoSchedule(){
  S.assign=S.assign.filter(a=>a.manual&&!(bad[a.id]||[]).length);
  const byEff=(a,b)=>eff(a).s-eff(b).s||(eff(b).e-eff(b).s)-(eff(a).e-eff(a).s);
  const order=demList().filter(x=>x.kind==='patrol'&&!x.excluded).sort((a,b)=>a.d-b.d);
- for(const d of ALL){order.push(...demList().filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'));order.push(...demList().filter(x=>x.d===d&&x.kind==='night'&&!x.excluded))}
+ order.push(...demList().filter(x=>x.kind==='night'&&!x.excluded).sort((a,b)=>a.d-b.d));
+ for(const d of ALL){order.push(...demList().filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'))}
  for(const dem of order)for(const[gs,ge]of gapsOf(dem)){let cur=gs;while(cur<ge){const b=best(dem,cur,ge);if(b){S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:b.emp.id,s:cur,e:b.x,role:b.role,manual:false});cur=b.x}else cur+=30}}
 }
 const union=L=>{L=L.slice().sort((a,b)=>a[0]-b[0]);const o=[];for(const[s,e]of L){if(o.length&&s<=o[o.length-1][1])o[o.length-1][1]=Math.max(o[o.length-1][1],e);else o.push([s,e])}return o};
