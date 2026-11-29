@@ -552,7 +552,7 @@ function vReq(){
  ${mgr?`<div class="row" style="margin-top:6px"><span class="muted">בפועל</span><input type="time" step="900" data-act="ovS" data-id="${x.id}" value="${x.ov?.s||''}" aria-label="התחלה בפועל">–<input type="time" step="900" data-act="ovE" data-id="${x.id}" value="${x.ov?.e||''}" aria-label="סיום בפועל">
  ${x.ov?`<button class="b sm" data-act="ovClear" data-id="${x.id}">חזרה לאוטומטי</button>`:`<span class="why t">${hhmm(f.s)}–${hhmm(f.e)}</span>`}
  <label class="muted"><input type="checkbox" data-act="demEx" data-id="${x.id}"${x.excluded?' checked':''}> הוצאה מהשיבוץ</label></div>`:''}</div>`}).join('')}
- ${d===5?`<p class="muted">מ־${RULES.friEnd} הלובי סגור – משבצת אחמ״שית נוצרת אוטומטית עד סוף הדרישה.</p>`:''}
+ ${demList().filter(x=>x.d===d&&x.fixed&&(mgr||x.kind!=='patrol')).map(x=>`<div class="muted" style="margin-top:6px">🔒 ${KIND[x.kind]} <span class="t">${x.s}–${x.e}</span> · משמרת קבועה</div>`).join('')}${d===5?`<p class="muted">מ־${RULES.friEnd} הלובי סגור – משבצת אחמ״שית נוצרת אוטומטית עד סוף הדרישה.</p>`:''}
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="demAdd" data-d="${d}" data-k="day">+ דרישה</button>${mgr?`<button class="b sm" data-act="demAdd" data-d="${d}" data-k="patrol">+ סיור</button>`:''}</div></div>`).join('')}</div>`;
 }
 function setPinLocal(kind,id,pin){if(kind==='emp'){const e=emp$(id);if(e)e.pin=pin}else{const s=(S.staff||[]).find(x=>x.token===id);if(s)s.pin=pin}render()}
