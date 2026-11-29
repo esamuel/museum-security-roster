@@ -116,6 +116,7 @@ body.tab-print #sheet{display:block}
 #sheet .slot{border-bottom:1px dotted #aaa;padding:2px 0}#sheet .slot:last-child{border:0}
 #sheet .pq{background:#cdeec8;border:1px dashed #3c9a4a;border-radius:3px;padding:0 3px;margin:1px 0;font-weight:700}
 #sheet .rl{color:#333}
+#sheet .ref{color:#b42318;font-weight:800;margin:2px 0}
 #sheet span[dir=ltr]{white-space:nowrap;unicode-bidi:isolate}
 #sheet .pl,#sheet .pq{margin:4px 0}
 #sheet .pl b{display:block}
@@ -156,7 +157,7 @@ const KIND={day:'משמרת יום',night:'לילה',patrol:'סיור',lead:'א�
 const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00',custom:[]};
 let RULES=Object.assign({},RULE_DEFAULTS);
 const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','משמרת שמסתיימת בשעה','time'],['lateStart','…מתחילה בשעה (עד 12 ש׳; הפתיחה נבדקת בנפרד)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
-const SETTING_KEYS=['external','armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
+const SETTING_KEYS=['refreshers','external','armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
 const pad=n=>String(n).padStart(2,'0');
 const toMin=s=>{if(!s)return null;const[h,m]=s.split(':').map(Number);return h*60+m};
 const hhmm=m=>{m=((m%1440)+1440)%1440;return pad(Math.floor(m/60))+':'+pad(m%60)};
@@ -405,6 +406,7 @@ function checks(im){
  if(!S.demands.length)warns.unshift('עדיין אין דרישות מרותי לשבוע זה');
  return{errors,warns,gapCount};
 }
+const refOn=d=>{const ds=addDays(WEEK,d);return S.emps.filter(e=>(e.refreshers||[]).includes(ds))};
 const empHours=id=>S.assign.filter(a=>a.emp===id).reduce((t,a)=>t+a.e-a.s,0);
 const empDays=id=>new Set(S.assign.filter(a=>a.emp===id).map(a=>a.d)).size;
 
@@ -471,7 +473,7 @@ function vDay(d,im){
  const order={day:0,lead:1,patrol:2,night:3};
  const ds=demList().filter(x=>x.d===d).sort((a,b)=>order[a.kind]-order[b.kind]||(b.opening?1:0)-(a.opening?1:0)||toMin(a.s)-toMin(b.s));
  return`<div class="card day"><h3><span>${DAYS[d]} <span class="muted">${dlabel(d)}</span></span>${d===5?`<span class="tag fri">לובי עד ${RULES.friEnd} · אחר כך אחמ״שית</span>`:''}</h3>
- ${ds.length?ds.map(dem=>vDem(dem,im)).join(''):'<div class="muted">אין דרישות</div>'}</div>`;
+ ${ds.length?ds.map(dem=>vDem(dem,im)).join(''):'<div class="muted">אין דרישות</div>'}${refOn(d).map(e=>`<div style="color:#b42318;font-weight:800;margin-top:8px">${esc(e.name)} – רענון</div>`).join('')}</div>`;
 }
 function vDem(dem,im){
  const f=eff(dem);
@@ -568,6 +570,7 @@ function vTeam(){
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="satExempt"${e.satExempt?' checked':''}> רשאי/ת לעבוד בשבת רביעית ברצף</label>
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="extraDay"${e.extraDay?' checked':''}> לאפשר יום עבודה שישי (מחסור)</label>
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="weeklyAvail"${e.weeklyAvail?' checked':''}> חייב למסור זמינות מחדש בכל שבוע</label>
+ <div><span class="muted">רענון רישיון (תאריכים):</span><div class="row">${(e.refreshers||[]).slice().sort().map(r=>`<span class="chip">${r.split('-').reverse().join('.')} <button class="ic" style="min-width:24px;min-height:24px" data-act="refDel" data-id="${e.id}" data-v="${r}" aria-label="מחיקת רענון">✕</button></span>`).join('')}<input type="date" data-act="emp" data-id="${e.id}" data-k="refAdd" aria-label="הוספת תאריך רענון"></div></div>
  <input type="text" data-act="emp" data-id="${e.id}" data-k="note" value="${esc(e.note||'')}" placeholder="הערה" aria-label="הערה"></div>`).join('')}</div>`;
 }
 function vCustom(){
@@ -628,7 +631,7 @@ function vSheet(){
  return`${S.status!=='approved'?'<div class="wm">טיוטה</div>':''}
  <div class="sh"><div><h1>סידור עבודה – צוות האבטחה · מוזיאון ארץ ישראל</h1><div>שבוע <span dir="ltr">${weekLabel()}</span></div></div><div>${S.status==='approved'?'מאושר '+fmtTs(S.approvedAt):'<b style="color:#b42318">טיוטה – טרם אושר</b>'}</div></div>
  <table><thead><tr><th class="lab"></th>${ALL.map(d=>`<th>${DAYS[d]}<br>${dlabel(d)}</th>`).join('')}</tr></thead><tbody>
- ${row('דרישות רותי',req)}${row('משמרות יום',slots('day'))}${row('סיור',slots('patrol'))}${row('שומר לילה',slots('night'))}</tbody></table>
+ ${row('דרישות רותי',req)}${row('משמרות יום',slots('day'))}${row('סיור',slots('patrol'))}${row('שומר לילה',slots('night'))}${ALL.some(d=>refOn(d).length)?row('הערות',d=>refOn(d).map(e=>`<div class="ref">${esc(e.name)} – רענון</div>`).join('')):''}</tbody></table>
  ${PRINT.hours?`<div class="hrs"><b>סיכום שבועי:</b>${S.emps.filter(e=>empHours(e.id)>0||!e.external).map(e=>`<span>${esc(ename(e))} – ${hm(empHours(e.id))} ש׳ · ${empDays(e.id)} ימים</span>`).join('')}</div>`:''}
  ${PRINT.legend?'<div class="hrs" style="color:#555">צהוב = דרישת המקור · ירוק עם ? = משמרת פתוחה · לילה נספר ביום שבו התחיל</div>':''}`;
 }
@@ -679,6 +682,7 @@ document.addEventListener('click',async ev=>{
   case'scanApply':{const add=SCAN.rows.map(r=>({id:uid(),d:r.d,s:r.s,e:r.e,kind:kindOf(r.s,r.e),excluded:false,ov:null}));
    if(SCAN.mode==='add')S.demands=S.demands.concat(add);else{const keep=S.demands.filter(x=>x.kind==='patrol');const gone=new Set(S.demands.filter(x=>x.kind!=='patrol').map(x=>x.id));S.assign=S.assign.filter(a=>!gone.has(a.dem));S.demands=keep.concat(add)}
    const n=add.length;SCAN=null;touch();toast(`עודכנו ${n} דרישות מהמסמך`);break}
+  case'refDel':{const e=emp$(id);e.refreshers=(e.refreshers||[]).filter(x=>x!==b.dataset.v);saveEmpSoon(e);render();break}
   case'pinRandom':{const r=await rpc('roster_set_pin',{p_token:TOKEN,p_kind:b.dataset.kind,p_id:b.dataset.id,p_pin:null});setPinLocal(b.dataset.kind,b.dataset.id,r.pin);toast('נוצר קוד חדש: '+r.pin);break}
   case'wkPrev':case'wkNext':flushThen(()=>{WEEK=addDays(WEEK,act==='wkPrev'?-7:7);SPLIT=null;loadWeek()});break;
   case'reload':flushThen(loadWeek);break;
@@ -734,7 +738,8 @@ document.addEventListener('change',async ev=>{
   case'ovS':case'ovE':{const x=dem$(id);x.ov=Object.assign({s:'',e:''},x.ov||{});x.ov[act==='ovS'?'s':'e']=el.value;if(!x.ov.s&&!x.ov.e)x.ov=null;touch();break}
   case'demEx':{const x=dem$(id);x.excluded=el.checked;if(x.excluded)S.assign=S.assign.filter(a=>a.dem!==id);touch();break}
   case'emp':{const emp=emp$(id),k=el.dataset.k,v=el.dataset.v;emp.roles=emp.roles||[];emp.allowedDays=emp.allowedDays||ALL.slice();emp.mustDays=emp.mustDays||[];emp.dayMaxEnd=emp.dayMaxEnd||{};
-   if(k==='role')toggle(emp.roles,v);else if(k==='allow')toggle(emp.allowedDays,+v);else if(k==='must')toggle(emp.mustDays,+v);
+   if(k==='refAdd'){if(el.value){emp.refreshers=(emp.refreshers||[]).filter(x=>x!==el.value).concat([el.value])}}
+   else if(k==='role')toggle(emp.roles,v);else if(k==='allow')toggle(emp.allowedDays,+v);else if(k==='must')toggle(emp.mustDays,+v);
    else if(k==='maxEnd'){if(el.value)emp.dayMaxEnd[v]=toMin(el.value);else delete emp.dayMaxEnd[v]}
    else if(el.type==='checkbox')emp[k]=el.checked;else if(el.type==='number')emp[k]=+el.value;else emp[k]=el.value;
    saveEmpSoon(emp);render();break}
