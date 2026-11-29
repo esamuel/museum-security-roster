@@ -272,6 +272,7 @@ function empIssues(emp,list){
  for(const a of real){
   if(!(emp.roles||[]).includes(a.role))add(a,`התפקיד "${ROLES[a.role]}" אינו מותר לעובד`);
   if(!emp.external&&!(emp.allowedDays||ALL).includes(a.d))add(a,`אינו עובד בימי ${DAYS[a.d]}`);
+  if((emp.refreshers||[]).includes(addDays(WEEK,a.d)))add(a,'יום רענון רישיון – לא משובץ ביום הזה');
   const me=emp.dayMaxEnd&&emp.dayMaxEnd[a.d];
   if(me!=null&&a.e>me)add(a,`מגבלה קבועה: מסיים עד ${hhmm(me)}`);
   if(emp.external){}
