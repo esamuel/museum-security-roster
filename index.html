@@ -284,7 +284,7 @@ function empIssues(emp,list){
   if(me!=null&&a.e>me)add(a,`מגבלה קבועה: מסיים עד ${hhmm(me)}`);
   if(emp.external){}
   else if(!av||!av.submitted)add(a,'לא מסר זמינות לשבוע');
-  else{const w=av.days[a.d];if(!w)add(a,`לא זמין ב${DAYS[a.d]}`);else{const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;if(a.s<f||a.e>t)add(a,`מחוץ לזמינות (${w.f}–${w.t})`);if((w.no||[]).includes(a.role))add(a,`ביקש ב${DAYS[a.d]}: ${NO_LAB[a.role]||'לא בתפקיד הזה'}`)}}
+  else{const w=av.days[a.d];if(!w)add(a,`לא זמין ב${DAYS[a.d]}`);else{const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;if(w.f!==w.t&&(a.s<f||a.e>t))add(a,`מחוץ לזמינות (${w.f}–${w.t})`);if((w.no||[]).includes(a.role))add(a,`ביקש ב${DAYS[a.d]}: ${NO_LAB[a.role]||'לא בתפקיד הזה'}`)}}
   if(a.e<=a.s)add(a,'שעות לא תקינות');
  }
  for(const a of list)(byDay[a.d]=byDay[a.d]||[]).push(a);
