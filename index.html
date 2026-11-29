@@ -117,7 +117,10 @@ body.tab-print #sheet{display:block}
 #sheet .pq{background:#cdeec8;border:1px dashed #3c9a4a;border-radius:3px;padding:0 3px;margin:1px 0;font-weight:700}
 #sheet .rl{color:#333}
 #sheet span[dir=ltr]{white-space:nowrap;unicode-bidi:isolate}
-#sheet .slot>div,#sheet .pq{margin:2px 0}
+#sheet .pl,#sheet .pq{margin:4px 0}
+#sheet .pl b{display:block}
+#sheet .pl span[dir=ltr]{display:block}
+#sheet .pl+.pl{border-top:1px dotted #bbb;padding-top:4px}
 #sheet .fri{margin-top:3px;font-weight:700;color:#b42318;border-top:2px solid #b42318}
 #sheet .wm{position:absolute;inset:0;display:grid;place-items:center;font-size:140px;font-weight:800;color:rgba(180,35,24,.07);transform:rotate(-18deg);pointer-events:none}
 #sheet .hrs{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:var(--pf)}
@@ -606,12 +609,20 @@ function fitOne(){let best=9;for(let z=24;z>=9;z-=0.5){PRINT.size=z;applyPrint()
 function vSheet(){
  const bys=(a,b)=>toMin(a.s)-toMin(b.s);
  const req=d=>S.demands.filter(x=>x.d===d&&x.kind!=='patrol').sort(bys).map(x=>`<div class="yr ${x.excluded?'ex':''}">${x.s}–${x.e}</div>`).join('');
- const segHtml=x=>segsOf(x).map(a=>`<div><b>${esc(ename(emp$(a.emp)))}</b> <span dir="ltr">${hhmm(a.s)}–${hhmm(a.e)}</span> ${PRINT.roles?`<span class="rl">${ROLES[a.role]}</span>`:''}</div>`).join('')+gapsOf(x).map(g=>`<div class="pq">? <span dir="ltr">${hhmm(g[0])}–${hhmm(g[1])}</span></div>`).join('');
+ // clean print: one line per person per day (contiguous parts merged), then open slots
  const slots=kind=>d=>{
-  const ds=demList().filter(x=>x.d===d&&x.kind===kind&&!x.excluded&&x.kind!=='lead').sort((a,b)=>eff(a).s-eff(b).s);
-  let h=ds.map(x=>`<div class="slot">${segHtml(x)}</div>`).join('');
-  if(kind==='day'&&d===5&&ds.length)h+=`<div class="fri">סיום משמרות יום עד ${RULES.friEnd}</div>`+demList().filter(x=>x.kind==='lead').map(x=>`<div class="slot"><div class="rl">אחמ״שית מ־${RULES.friEnd}</div>${segHtml(x)}</div>`).join('');
-  return h;
+  const kinds=kind==='day'?['day','lead']:[kind];
+  const ds=demList().filter(x=>x.d===d&&kinds.includes(x.kind)&&!x.excluded);
+  if(!ds.length)return'';
+  const ids=new Set(ds.map(x=>x.id)),by={};
+  for(const a of S.assign)if(ids.has(a.dem))(by[a.emp]=by[a.emp]||[]).push({s:a.s,e:a.e,role:a.role});
+  const lines=[];
+  for(const[emp,L]of Object.entries(by)){L.sort((x,y)=>x.s-y.s);let cur=null;
+   for(const p of L){if(cur&&p.s<=cur.e){cur.e=Math.max(cur.e,p.e);if(p.role!==cur.role)cur.role=null}else{cur={emp,s:p.s,e:p.e,role:p.role};lines.push(cur)}}}
+  lines.sort((x,y)=>x.s-y.s||x.e-y.e);
+  const gaps=[];for(const x of ds)for(const g of gapsOf(x))gaps.push(g);gaps.sort((x,y)=>x[0]-y[0]);
+  return lines.map(l=>`<div class="pl"><b>${esc(ename(emp$(l.emp)))}${PRINT.roles&&l.role&&kind==='day'&&l.role!=='lobby'?` · ${ROLES[l.role]}`:''}</b><span dir="ltr">${hhmm(l.s)}–${hhmm(l.e)}</span></div>`).join('')
+   +gaps.map(g=>`<div class="pq">? <span dir="ltr">${hhmm(g[0])}–${hhmm(g[1])}</span></div>`).join('');
  };
  const row=(lab,fn)=>`<tr><th class="lab">${lab}</th>${ALL.map(d=>`<td>${fn(d)}</td>`).join('')}</tr>`;
  return`${S.status!=='approved'?'<div class="wm">טיוטה</div>':''}
