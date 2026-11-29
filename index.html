@@ -627,7 +627,7 @@ function pagesNeeded(){const el=document.getElementById('sheet'),w=el.style.widt
 function fitOne(){let best=9;for(let z=24;z>=9;z-=0.5){PRINT.size=z;applyPrint();if(pagesNeeded()<=1){best=z;break}}PRINT.size=best;savePrint();render();toast('גודל הטקסט הותאם לעמוד אחד: '+best)}
 function vSheet(){
  const bys=(a,b)=>toMin(a.s)-toMin(b.s);
- const req=d=>S.demands.filter(x=>x.d===d&&x.kind!=='patrol').sort(bys).map(x=>`<div class="yr ${x.excluded?'ex':''}">${x.s}–${x.e}</div>`).join('');
+ const req=d=>demList().filter(x=>x.d===d&&x.kind!=='patrol'&&(!x.derived||x.fixed)).sort((a,b)=>(a.kind==='night')-(b.kind==='night')||bys(a,b)).map(x=>`<div class="yr ${x.excluded?'ex':''}">${x.s}–${x.e}</div>`).join('');
  // clean print: one line per person per day (contiguous parts merged), then open slots
  const slots=kind=>d=>{
   const kinds=kind==='day'?['day','lead']:[kind];
