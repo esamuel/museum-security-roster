@@ -159,7 +159,7 @@ const KIND={day:'משמרת יום',night:'לילה',patrol:'סיור',lead:'א�
 const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00',custom:[],nightAuto:true,nightS:'20:00',nightE:'08:00',nightDays:[0,1,2,3,4,5,6],patrolAuto:true,patrolS:'08:00',patrolE:'20:00',patrolDays:[0,1,2,3,4,5,6]};
 let RULES=Object.assign({},RULE_DEFAULTS);
 const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','משמרת שמסתיימת בשעה','time'],['lateStart','…מתחילה בשעה (עד 12 ש׳; הפתיחה נבדקת בנפרד)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
-const SETTING_KEYS=['refreshers','external','armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
+const SETTING_KEYS=['refreshers','external','armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','lastResort','note'];
 const pad=n=>String(n).padStart(2,'0');
 const toMin=s=>{if(!s)return null;const[h,m]=s.split(':').map(Number);return h*60+m};
 const hhmm=m=>{m=((m%1440)+1440)%1440;return pad(Math.floor(m/60))+':'+pad(m%60)};
@@ -273,12 +273,13 @@ function gapsOf(dem){
 }
 
 /* ---------- rule engine ---------- */
+const isLast=(emp,d)=>!!(emp&&(emp.lastResort||S.avail[emp.id]?.days?.[d]?.last));
 const empList=emp=>S.assign.filter(a=>a.emp===emp.id).concat(S.ctx.filter(a=>a.emp===emp.id));
 function empIssues(emp,list){
  const out=[],add=(a,m)=>out.push({aid:a.id,msg:m}),av=S.avail[emp.id],byDay={},real=list.filter(a=>!a.ctx);
  for(const a of real){
   if(!(emp.roles||[]).includes(a.role))add(a,`התפקיד "${ROLES[a.role]}" אינו מותר לעובד`);
-  if(!emp.external&&!(emp.allowedDays||ALL).includes(a.d))add(a,`אינו עובד בימי ${DAYS[a.d]}`);
+  if(!emp.external&&!(emp.allowedDays||ALL).includes(a.d)&&!av?.days?.[a.d]?.last)add(a,`אינו עובד בימי ${DAYS[a.d]}`);
   if((emp.refreshers||[]).includes(addDays(WEEK,a.d)))add(a,'יום רענון רישיון – לא משובץ ביום הזה');
   const me=emp.dayMaxEnd&&emp.dayMaxEnd[a.d];
   if(me!=null&&a.e>me)add(a,`מגבלה קבועה: מסיים עד ${hhmm(me)}`);
@@ -383,7 +384,8 @@ function best(dem,cur,ge){
   if((emp.roles||[])[0]===r.role)sc+=200;
   if(r.role==='usher')sc-=400;
   sc-=mine.reduce((t,a)=>t+a.e-a.s,0)/20;
-  const w=S.avail[emp.id]?.days?.[dem.d];if(w){const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;sc-=(t-f)/60;if(w.last)sc-=5000}
+  const w=S.avail[emp.id]?.days?.[dem.d];if(w){const f=toMin(w.f);let t=toMin(w.t);if(t<=f)t+=1440;sc-=(t-f)/60}
+  if(isLast(emp,dem.d))sc-=5000;
   if(!b||sc>b.sc)b={emp,x:r.x,role:r.role,sc};
  }
  return b;
@@ -405,7 +407,7 @@ function lobbyGaps(d){
 }
 function checks(im){
  const errors=[],warns=[];let gapCount=0;
- for(const a of S.assign){const w=S.avail[a.emp]?.days?.[a.d];if(w&&w.last)warns.push(`${esc(emp$(a.emp)?.name||'')} שובץ ב${DAYS[a.d]} – ביקש רק אם אין ברירה`)}
+ for(const a of S.assign){if(isLast(emp$(a.emp),a.d))warns.push(`${esc(emp$(a.emp)?.name||'')} שובץ ב${DAYS[a.d]} – ביקש רק אם אין ברירה`)}
  for(const a of S.assign)if(im[a.id])errors.push(`${DAYS[a.d]} · ${esc(emp$(a.emp)?.name)} ${T(hhmm(a.s)+'–'+hhmm(a.e))}: ${im[a.id].map(esc).join(' · ')}`);
  for(const emp of S.emps)for(const d of (emp.mustDays||[]))if(!S.assign.some(a=>a.emp===emp.id&&a.d===d)){const w=S.avail[emp.id]?.days?.[d];errors.push(`${esc(emp.name)} חייבת להשתבץ ב${DAYS[d]}${w?'':' – אין זמינות ביום זה (אילוץ זמינות)'}`)}
  for(const dem of demList()){const g=gapsOf(dem);if(g.length){gapCount+=g.length;warns.push(`${DAYS[dem.d]} · ${dem.opening?'פתיחה':KIND[dem.kind]} ${T(dem.s+'–'+dem.e)}: חסר ${g.map(x=>T(hhmm(x[0])+'–'+hhmm(x[1]))).join(', ')}`)}}
@@ -571,7 +573,7 @@ function vDem(dem,im){
   ${iss.map(m=>`<div class="iss">⚠ ${esc(m)}</div>`).join('')}</div>`;
  }
  for(const[gs,ge]of gapsOf(dem)){
-  const opts=S.emps.map(e=>{const r=coverFor(e,dem,gs,ge,true);const lst=r.x!=null&&S.avail[e.id]?.days?.[dem.d]?.last?' (רק אם אין ברירה)':'';const lab=r.x==null?`✗ ${e.name} – ${r.why}`:r.x>=ge?`✓ ${e.name}${lst}`:`◐ ${e.name} – עד ${hhmm(r.x)}${lst}`;return`<option value="${esc(e.id)}">${esc(lab)}</option>`}).join('');
+  const opts=S.emps.map(e=>{const r=coverFor(e,dem,gs,ge,true);const lst=r.x!=null&&isLast(e,dem.d)?' (רק אם אין ברירה)':'';const lab=r.x==null?`✗ ${e.name} – ${r.why}`:r.x>=ge?`✓ ${e.name}${lst}`:`◐ ${e.name} – עד ${hhmm(r.x)}${lst}`;return`<option value="${esc(e.id)}">${esc(lab)}</option>`}).join('');
   h+=`<div class="gap"><span class="q">?</span><span class="t">${hhmm(gs)}–${hhmm(ge)}</span><span class="muted">משמרת פתוחה</span>
   <select data-act="gapPick" data-dem="${dem.id}" data-s="${gs}" data-e="${ge}" aria-label="שבץ עובד"><option value="">שבץ עובד…</option>${opts}</select>
   <button class="b sm" data-act="extOpen" data-dem="${dem.id}" data-s="${gs}" data-e="${ge}">+ חיצוני</button>
@@ -641,6 +643,7 @@ function vTeam(){
  <div class="row"><input type="text" data-act="emp" data-id="${e.id}" data-k="name" value="${esc(e.name)}" aria-label="שם"><button class="b sm ${ARM==='del'+e.id?'warn':''}" data-act="delEmp" data-id="${e.id}">${ARM==='del'+e.id?'ללחוץ שוב למחיקה':'מחק'}</button></div>
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="external"${e.external?' checked':''}> עובד חיצוני (בן-ביטחון) – בלי זמינות ובלי תקרת שבוע, לא משובץ אוטומטית</label>
  <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="armed"${e.armed?' checked':''}> חמוש (נספר לכיסוי הלובי)</label>
+ <label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="lastResort"${e.lastResort?' checked':''}> משובץ רק אם אין ברירה (תמיד)</label>
  <div><span class="muted">תפקידים מותרים (הראשון = עיקרי):</span><div class="dsel">${Object.entries(ROLES).map(([k,v])=>`<label><input type="checkbox" data-act="emp" data-id="${e.id}" data-k="role" data-v="${k}"${(e.roles||[]).includes(k)?' checked':''}>${v}</label>`).join('')}</div></div>
  <div class="row"><label>ימים בשבוע עד <input type="number" min="1" max="7" data-act="emp" data-id="${e.id}" data-k="maxDays" value="${e.maxDays}"></label><label>תקרת שעות <input type="number" min="1" data-act="emp" data-id="${e.id}" data-k="maxWeek" value="${e.maxWeek}" max="${RULES.weekCap}"></label></div>
  <div><span class="muted">ימים מותרים:</span>${dsel(e,'allow',e.allowedDays)}</div>
