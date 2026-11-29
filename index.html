@@ -154,7 +154,7 @@ const DAYS=['ראשון','שני','שלישי','רביעי','חמישי','שיש
 const ALL=[0,1,2,3,4,5,6];
 const ROLES={lobby:'לובי',usher:'סדרן',patrol:'סיור',night:'לילה',lead:'אחמ״שית'};
 const KIND={day:'משמרת יום',night:'לילה',patrol:'סיור',lead:'אחמ״שית'};
-const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00',custom:[]};
+const RULE_DEFAULTS={weekCap:60,dayCap:12,restMin:12,maxDays:5,nightStart:'20:00',friEnd:'14:00',satStreak:3,openTime:'08:00',lateEnd:'21:00',lateStart:'09:00',publishHour:'15:00',custom:[],nightAuto:true,nightS:'20:00',nightE:'08:00',nightDays:[0,1,2,3,4,5,6],patrolAuto:true,patrolS:'08:00',patrolE:'20:00',patrolDays:[0,1,2,3,4,5,6]};
 let RULES=Object.assign({},RULE_DEFAULTS);
 const RULE_FIELDS=[['weekCap','תקרת שעות לעובד בשבוע','num'],['dayCap','מקסימום שעות לעובד ביום','num'],['restMin','מנוחה מינימלית בין משמרות (שעות)','num'],['maxDays','ימי עבודה בשבוע כברירת מחדל','num'],['satStreak','מספר שבתות רצופות שאחריהן השבת חופשית','num'],['nightStart','משמרת שמתחילה מהשעה הזו ואילך = לילה','time'],['friEnd','שישי: הלובי פתוח עד (ומשם אחמ״שית)','time'],['openTime','שעת פתיחת הלובי','time'],['lateEnd','משמרת שמסתיימת בשעה','time'],['lateStart','…מתחילה בשעה (עד 12 ש׳; הפתיחה נבדקת בנפרד)','time'],['publishHour','שעת פרסום הסידור ביום חמישי','time']];
 const SETTING_KEYS=['refreshers','external','armed','roles','maxWeek','maxDays','allowedDays','dayMaxEnd','mustDays','satExempt','prevSat','extraDay','weeklyAvail','note'];
@@ -238,7 +238,12 @@ function paintSave(){const el=document.getElementById('saveState');if(el)el.text
 
 /* ---------- requirement → practical window ---------- */
 function demList(){
- const out=S.demands.slice(),OT=toMin(RULES.openTime),LE=toMin(RULES.lateEnd),LS=toMin(RULES.lateStart);
+ const out=S.demands.slice();
+ for(const d of ALL){
+  if(RULES.nightAuto&&(RULES.nightDays||ALL).includes(d)&&!S.demands.some(x=>x.d===d&&x.kind==='night'))out.push({id:'night-'+d,d,s:RULES.nightS,e:RULES.nightE,kind:'night',excluded:false,ov:null,derived:true,fixed:true});
+  if(RULES.patrolAuto&&(RULES.patrolDays||ALL).includes(d)&&!S.demands.some(x=>x.d===d&&x.kind==='patrol'))out.push({id:'patrol-'+d,d,s:RULES.patrolS,e:RULES.patrolE,kind:'patrol',excluded:false,ov:null,derived:true,fixed:true});
+ }
+ const OT=toMin(RULES.openTime),LE=toMin(RULES.lateEnd),LS=toMin(RULES.lateStart);
  if(LS>OT)for(const d of ALL){const day=S.demands.filter(x=>x.d===d&&x.kind==='day'&&!x.excluded);
   const needs=day.some(x=>!(x.ov&&x.ov.s)&&toMin(x.s)===OT&&toMin(x.e)===LE);
   const covered=day.some(x=>{const f=eff(x);return f.s<=OT&&f.e>=LS});
@@ -385,8 +390,8 @@ function autoSchedule(){
  const bad=issueMap();
  S.assign=S.assign.filter(a=>a.manual&&!(bad[a.id]||[]).length);
  const byEff=(a,b)=>eff(a).s-eff(b).s||(eff(b).e-eff(b).s)-(eff(a).e-eff(a).s);
- const order=S.demands.filter(x=>x.kind==='patrol'&&!x.excluded).sort((a,b)=>a.d-b.d);
- for(const d of ALL){order.push(...demList().filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'));order.push(...S.demands.filter(x=>x.d===d&&x.kind==='night'&&!x.excluded))}
+ const order=demList().filter(x=>x.kind==='patrol'&&!x.excluded).sort((a,b)=>a.d-b.d);
+ for(const d of ALL){order.push(...demList().filter(x=>x.d===d&&x.kind==='day'&&!x.excluded).sort(byEff));order.push(...demList().filter(x=>x.d===d&&x.kind==='lead'));order.push(...demList().filter(x=>x.d===d&&x.kind==='night'&&!x.excluded))}
  for(const dem of order)for(const[gs,ge]of gapsOf(dem)){let cur=gs;while(cur<ge){const b=best(dem,cur,ge);if(b){S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:b.emp.id,s:cur,e:b.x,role:b.role,manual:false});cur=b.x}else cur+=30}}
 }
 const union=L=>{L=L.slice().sort((a,b)=>a[0]-b[0]);const o=[];for(const[s,e]of L){if(o.length&&s<=o[o.length-1][1])o[o.length-1][1]=Math.max(o[o.length-1][1],e);else o.push([s,e])}return o};
@@ -537,7 +542,7 @@ function vScan(){
 }
 function vReq(){
  const mgr=ROLE==='manager',pw=S.prev.find(p=>p.week===addDays(WEEK,-7));
- return`<div class="card status"><div><h2 style="margin:0">דרישות כוח אדם · ${T(weekLabel())}</h2><p class="muted" style="margin:4px 0 0">${S.demandsSentAt?`עודכן ${fmtTs(S.demandsSentAt)}`:'טרם נשלחו דרישות'} · השינויים נשמרים ונשלחים למרינה אוטומטית. סיור משובץ בנפרד.</p></div>
+ return`<div class="card status"><div><h2 style="margin:0">דרישות כוח אדם · ${T(weekLabel())}</h2><p class="muted" style="margin:4px 0 0">${S.demandsSentAt?`עודכן ${fmtTs(S.demandsSentAt)}`:'טרם נשלחו דרישות'} · השינויים נשמרים ונשלחים למרינה אוטומטית. משמרות לילה וסיור נוספות אוטומטית (הגדרות → משמרות קבועות).</p></div>
  <div class="row"><label class="b pri" style="display:inline-flex;align-items:center;cursor:pointer">📷 צילום מסמך<input type="file" accept="image/*" data-act="scanFile" style="display:none"></label>${!S.demands.length&&pw&&(pw.demands||[]).length?'<button class="b" data-act="copyPrev">העתקה מהשבוע הקודם</button>':''}</div></div>
  ${vScan()}
  <div class="days">${ALL.map(d=>`<div class="card"><h3>${DAYS[d]} <span class="muted">${dlabel(d)}</span></h3>
@@ -593,7 +598,15 @@ function vCustom(){
  ${C.map((r,i)=>`<div class="dem"><div class="row" style="justify-content:space-between"><label><input type="checkbox" data-act="cr" data-i="${i}" data-k="on"${r.on!==false?' checked':''}> <b>${esc(crDesc(r))}</b></label><button class="ic" data-act="crDel" data-i="${i}" aria-label="מחיקת חוק">✕</button></div>${body(r,i)}</div>`).join('')||'<p class="muted">אין עדיין חוקים נוספים.</p>'}
  <div class="row" style="margin-top:10px"><button class="b sm" data-act="crAdd" data-t="cover">+ כיסוי (לפחות / לכל היותר)</button><button class="b sm" data-act="crAdd" data-t="bounds">+ שעת התחלה / סיום</button><button class="b sm" data-act="crAdd" data-t="afterNight">+ אחרי משמרת לילה</button><button class="b sm" data-act="crAdd" data-t="maxCount">+ מקסימום לילות / ימים / שבתות</button></div></div>`;
 }
-function vSettings(){return`<div style="max-width:720px;margin-inline:auto"><div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
+function vFixed(){
+ const dsel=(k,arr)=>`<div class="dsel">${ALL.map(d=>`<label><input type="checkbox" data-act="ruleDay" data-k="${k}" data-v="${d}"${(arr||ALL).includes(d)?' checked':''}>${DAYS[d]}</label>`).join('')}</div>`;
+ const block=(pre,title)=>`<div class="dem"><label><input type="checkbox" data-act="ruleBool" data-k="${pre}Auto"${RULES[pre+'Auto']?' checked':''}> <b>${title}</b></label>
+  <div class="row" style="margin-top:6px">משעה <input type="time" step="900" data-act="rule" data-k="${pre}S" value="${esc(RULES[pre+'S'])}"> עד <input type="time" step="900" data-act="rule" data-k="${pre}E" value="${esc(RULES[pre+'E'])}"></div>${dsel(pre+'Days',RULES[pre+'Days'])}</div>`;
+ return`<div class="card"><h2>משמרות קבועות</h2><p class="muted">נוספות אוטומטית בכל שבוע, גם אם הן לא מופיעות בדרישות של רותי או בצילום המסמך. אם ליום מסוים הוזנה ידנית משמרת לילה או סיור – היא קובעת במקום הקבועה.</p>
+ ${block('night','שומר לילה כל לילה')}${block('patrol','סיור כל יום')}</div>`;
+}
+function vSettings(){return`<div style="max-width:720px;margin-inline:auto">
+ ${vFixed()}<div class="card"><h2>כללי שיבוץ</h2><p class="muted">הכללים חלים על כל העובדים ועל ההצעה האוטומטית. שינוי נשמר מיד. הלובי סגור בלילה – אין בדיקת לובי במשמרת לילה.</p>
  <div class="emp">${RULE_FIELDS.map(([k,l,t])=>`<label class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0"><span>${l}</span>${t==='num'?`<input type="number" min="1" max="${k==='maxDays'?7:k==='satStreak'?10:k==='weekCap'?80:24}" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`:`<input type="time" step="900" data-act="rule" data-k="${k}" value="${esc(RULES[k])}">`}</label>`).join('')}</div>
  <div class="row" style="margin-top:8px"><button class="b sm" data-act="rulesReset">חזרה לברירת המחדל</button></div></div>
  ${vCustom()}
@@ -731,6 +744,8 @@ document.addEventListener('change',async ev=>{
    S.assign.push({id:uid(),d:dem.d,dem:dem.id,emp:emp.id,s,e:r.x||e,role:r.role||roleFor(emp,dem.kind)||(emp.roles||[])[0]||'lobby',manual:true});touch();break}
   case'cr':{const r=RULES.custom[+el.dataset.i],k=el.dataset.k;r[k]=el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;saveRules();break}
   case'crDay':{const r=RULES.custom[+el.dataset.i];r.days=r.days||ALL.slice();toggle(r.days,+el.dataset.v);r.days.sort();saveRules();break}
+  case'ruleBool':RULES[el.dataset.k]=el.checked;saveRules();break;
+  case'ruleDay':{const k=el.dataset.k;RULES[k]=(RULES[k]||ALL).slice();toggle(RULES[k],+el.dataset.v);RULES[k].sort();saveRules();break}
   case'rule':{const k=el.dataset.k;if(el.type==='number'){const v=+el.value;if(!(v>0))break;RULES[k]=v}else{if(!el.value)break;RULES[k]=el.value}saveRules();break}
   case'pin':{const v=el.value.trim();if(!/^\d{5}$/.test(v)){toast('הקוד צריך להיות 5 ספרות');render();break}try{await rpc('roster_set_pin',{p_token:TOKEN,p_kind:el.dataset.kind,p_id:el.dataset.id,p_pin:v});setPinLocal(el.dataset.kind,el.dataset.id,v);toast('הקוד נשמר')}catch(e){toast(e.message);render()}break}
   case'pSet':{const k=el.dataset.k;PRINT[k]=el.type==='checkbox'?el.checked:+el.value;savePrint();render();break}
