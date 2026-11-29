@@ -178,6 +178,7 @@ let S={emps:[],avail:{},demands:[],assign:[],ctx:[],prev:[],staff:[],status:'dra
 let W=null; // worker data
 let PRINT={size:14,bold:true,tight:false,roles:true,hours:true,legend:true};try{Object.assign(PRINT,JSON.parse(localStorage.getItem('roster-print')||'{}'))}catch(e){}
 try{const u=new URL(location.href);const k=u.searchParams.get('k');if(k){TOKEN=k;localStorage.setItem('roster-token',k)}else TOKEN=localStorage.getItem('roster-token')}catch(e){}
+const THIS_WEEK=(()=>{const d=new Date();d.setHours(12);d.setDate(d.getDate()-d.getDay());return iso(d)})();
 const dlabel=d=>{const x=new Date(addDays(WEEK,d)+'T12:00:00');return pad(x.getDate())+'.'+pad(x.getMonth()+1)};
 const weekLabel=()=>`${dlabel(0)}–${dlabel(6)}.${new Date(addDays(WEEK,6)+'T12:00:00').getFullYear()}`;
 
@@ -460,6 +461,7 @@ function vMarina(){
  const im=issueMap(),C=checks(im);
  let h=`<div class="card status"><div><span class="badge ${S.status}">${S.status==='approved'?'מאושר ✓':'טיוטה'}</span> <span class="muted">${deadlineText()}</span></div>
  <div class="row"><button class="b pri" data-act="auto">הצעה אוטומטית</button><button class="b" data-act="clearAuto">נקה שיבוץ אוטומטי</button><button class="b ${ARM==='clearAll'?'warn':''}" data-act="clearAll">${ARM==='clearAll'?'ללחוץ שוב לניקוי הכל':'נקה הכל'}</button><button class="b" data-act="reload">רענון</button><button class="b ok" data-act="approve">${ARM==='approve'?'יש פערים – ללחוץ שוב לאישור':'אשר ופרסם'}</button></div></div>`;
+ if(!S.demands.length)h+=`<div class="card" style="border-color:var(--a);background:var(--abg)"><h3 style="margin:0 0 6px">אין דרישות בשבוע ${T(weekLabel())}</h3><p style="margin:0 0 8px">רותי עדיין לא שלחה דרישות לשבוע הזה, ולכן אין מה לשבץ.</p><div class="row">${WEEK!==THIS_WEEK?`<button class="b pri" data-act="wkThis">מעבר לשבוע הנוכחי</button>`:''}<button class="b" data-tab="req">הזנת דרישות / צילום מסמך</button></div></div>`;
  h+=shortageCard();
  h+=`<div class="card alerts"><h3>בדיקות</h3>${C.errors.length?`<div class="err"><b>${C.errors.length} בעיות שחוסמות אישור</b><ul>${C.errors.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:'<div style="color:var(--gb);font-weight:700">אין הפרות חוקים ✓</div>'}
  ${C.warns.length?`<div class="wrn" style="margin-top:8px"><b>שימו לב</b><ul>${C.warns.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:''}</div>`;
@@ -642,7 +644,7 @@ function render(){
  document.body.className='tab-'+(TAB||'none');
  const tabs=TABS[ROLE]||[];
  document.getElementById('tabs').innerHTML=tabs.length>1?tabs.map(([k,v])=>`<button data-tab="${k}" class="${k===TAB?'on':''}">${v}</button>`).join(''):'';
- document.getElementById('sub').innerHTML=ROLE?`${esc(ME?.name||'')} · <span class="wk"><button data-act="wkPrev" aria-label="שבוע קודם">‹</button> שבוע ${T(weekLabel())} <button data-act="wkNext" aria-label="שבוע הבא">›</button></span>`:'מוזיאון ארץ ישראל';
+ document.getElementById('sub').innerHTML=ROLE?`${esc(ME?.name||'')} · <span class="wk"><button data-act="wkPrev" aria-label="שבוע קודם">‹</button> שבוע ${T(weekLabel())} <button data-act="wkNext" aria-label="שבוע הבא">›</button>${WEEK!==THIS_WEEK?` <button data-act="wkThis" style="min-width:auto;padding:0 8px;font-size:13px">השבוע</button>`:''}</span>${WEEK===THIS_WEEK?' <span class="save">(השבוע הנוכחי)</span>':WEEK===addDays(THIS_WEEK,7)?' <span class="save">(שבוע הבא)</span>':''}`:'מוזיאון ארץ ישראל';
  document.getElementById('topRight').innerHTML=(ROLE&&ROLE!=='worker'?`<span class="save" id="saveState">${saveState}</span>${ROLE==='manager'?`<span class="badge ${S.status}">${S.status==='approved'?'מאושר':'טיוטה'}</span>`:''}`:'')+(ROLE?'<button class="b sm" data-act="logout" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">יציאה</button>':'');
  const view=document.getElementById('view');
  if(!TOKEN||(!ROLE&&!LOADING)){view.innerHTML=vLogin();document.getElementById('sheet').innerHTML='';return}
@@ -684,10 +686,11 @@ document.addEventListener('click',async ev=>{
    const n=add.length;SCAN=null;touch();toast(`עודכנו ${n} דרישות מהמסמך`);break}
   case'refDel':{const e=emp$(id);e.refreshers=(e.refreshers||[]).filter(x=>x!==b.dataset.v);saveEmpSoon(e);render();break}
   case'pinRandom':{const r=await rpc('roster_set_pin',{p_token:TOKEN,p_kind:b.dataset.kind,p_id:b.dataset.id,p_pin:null});setPinLocal(b.dataset.kind,b.dataset.id,r.pin);toast('נוצר קוד חדש: '+r.pin);break}
+  case'wkThis':flushThen(()=>{WEEK=THIS_WEEK;SPLIT=null;loadWeek()});break;
   case'wkPrev':case'wkNext':flushThen(()=>{WEEK=addDays(WEEK,act==='wkPrev'?-7:7);SPLIT=null;loadWeek()});break;
   case'reload':flushThen(loadWeek);break;
-  case'auto':autoSchedule();touch();{const g=checks(issueMap()).gapCount;toast(g?`ההצעה מוכנה · ${g} משמרות פתוחות`:'ההצעה מוכנה · הכל מכוסה')}break;
-  case'clearAuto':S.assign=S.assign.filter(a=>a.manual);touch();break;
+  case'auto':if(!S.demands.length){toast(`אין דרישות בשבוע ${weekLabel()} – אין מה לשבץ. בדקו שאתם בשבוע הנכון.`);break}autoSchedule();touch();{const g=checks(issueMap()).gapCount;toast(g?`ההצעה מוכנה · ${g} משמרות פתוחות`:'ההצעה מוכנה · הכל מכוסה')}break;
+  case'clearAuto':{const n=S.assign.filter(a=>!a.manual).length;S.assign=S.assign.filter(a=>a.manual);touch();toast(n?`נוקו ${n} שיבוצים אוטומטיים בשבוע ${weekLabel()}. שיבוצים ידניים נשארו.`:'אין שיבוצים אוטומטיים לנקות');break}
   case'clearAll':if(arm('clearAll')){S.assign=[];touch()}break;
   case'approve':{const C=checks(issueMap());if(C.errors.length){toast('אי אפשר לאשר – יש בעיות פתוחות ברשימת הבדיקות');ARM=null;render();break}
    if(C.gapCount&&!arm('approve'))break;S.status='approved';ARM=null;clearTimeout(saveTimer);await saveWeek();toast('הסידור אושר ופורסם לעובדים');break}
